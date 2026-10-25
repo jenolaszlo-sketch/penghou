@@ -137,3 +137,12 @@ CI runs these Windows tests, builds the neutral contracts and protocols on Linux
 packs all three packages, verifies their identities and contents, and restores a
 separate package-only consumer from the generated local feed. CI packages use a
 unique prerelease version and are not published.
+
+## Unscheduled cross-store knowledge projection
+
+The [Cross-Store Knowledge Projection idea](docs/ideas/cross-store-knowledge-projection.md)
+records a possible derived, rebuildable retrieval layer across repository artifacts
+and Penghou stores. Recorded 2026-10-13 as **Idea / Unscheduled / no implementation
+commitment**. It may inform future design discussions; projection ownership and
+technology remain open, and recording it here does not assign implementation to
+Penghou's shared contract packages.

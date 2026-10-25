@@ -158,3 +158,17 @@ are recorded in the [release checkpoint](docs/model-http-release-handoff.md).
 New projects are `Penghou.Model.Abstractions` and `Penghou.Http.Abstractions`,
 both `0.1.0-preview.1`. GM-1P remote publication/indexing and Baize GM-2 onward
 remain open; no consumer or Hufu enforcement is inferred from contract tests.
+
+## Cross-store knowledge projection — idea, unscheduled
+
+Recorded 2026-10-13. [Full idea](docs/ideas/cross-store-knowledge-projection.md).
+**Implementation commitment: none.** Consider provenance, supersession, explicit
+current/historical state, optional hybrid retrieval and external authorization
+when discussing future cross-store retrieval. Existing stores retain authority;
+projection ownership remains undecided. This is design context, not an accepted
+ADR, milestone, release gate or instruction to add contracts or a subsystem.
+
+Revisit when cross-repository retrieval becomes a measurable problem or stores
+need duplicated indexing logic. A possible first experiment uses three repositories
+and 10–20 questions to test retrieval of authoritative artifacts with existing
+components before choosing additional infrastructure.
