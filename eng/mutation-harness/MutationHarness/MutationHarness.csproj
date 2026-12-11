@@ -9,7 +9,7 @@
   -->
   <PropertyGroup>
     <OutputType>Library</OutputType>
-    <TargetFramework>net8.0</TargetFramework>
+    <TargetFrameworks>net8.0;net10.0</TargetFrameworks>
     <AssemblyName>MutationHarness</AssemblyName>
     <RootNamespace>MutationHarness</RootNamespace>
     <IsPackable>false</IsPackable>
@@ -25,7 +25,7 @@
     <PackageReference Include="Microsoft.Extensions.Logging" Version="8.0.0" />
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="8.0.0" />
     <PackageReference Include="Microsoft.Extensions.Logging.Console" Version="8.0.0" />
-    <PackageReference Include="System.Text.Json" Version="8.0.5" />
+    <PackageReference Include="System.Text.Json" Version="8.0.5" Condition="'\$(TargetFramework)' == 'net8.0'" />
   </ItemGroup>
 
 </Project>

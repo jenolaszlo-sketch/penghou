@@ -1,13 +1,53 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
+  <!--
+    Public distribution project for the Penghou Mutation Harness .NET tool.
+    This is the ONLY publicly packable project in eng/mutation-harness; the
+    core library and tests are internal implementation dependencies bundled
+    into this tool package.
+
+    Target frameworks: net8.0 is retained because all qualification evidence
+    was produced on it; net10.0 is added because .NET 8 left LTS support on
+    2026-11-10 and this package is intended for public distribution.
+  -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <TargetFramework>net8.0</TargetFramework>
+    <TargetFrameworks>net8.0;net10.0</TargetFrameworks>
     <AssemblyName>mh</AssemblyName>
     <RootNamespace>MutationHarness.Cli</RootNamespace>
-    <IsPackable>false</IsPackable>
-    <Version>1.0.0</Version>
+    <IsPackable>true</IsPackable>
+    <PackAsTool>true</PackAsTool>
+    <ToolCommandName>mh</ToolCommandName>
+    <PackageId>Penghou.MutationHarness.Tool</PackageId>
+    <Version>0.1.0-preview.1</Version>
+    <Product>Penghou Mutation Harness</Product>
+    <Title>Penghou Mutation Harness</Title>
+    <Description>Cross-language mutation-testing orchestration, measurement integrity and engineering assurance tool for developers, CI pipelines and autonomous coding agents. Complements native mutation engines (Stryker.NET, StrykerJS, cargo-mutants) rather than replacing them: it orchestrates them, verifies that the intended mutant was activated and executed, reconciles populations and scores against raw evidence, and mechanically enforces false-assurance controls.</Description>
+    <PackageTags>mutation-testing;mutation;test-quality;assurance;ci;dotnet-tool;stryker;cross-language</PackageTags>
+    <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
+    <PackageRequireLicenseAcceptance>false</PackageRequireLicenseAcceptance>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageProjectUrl>https://github.com/jenolaszlo-sketch/penghou</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/jenolaszlo-sketch/penghou</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <Authors>Penghou contributors</Authors>
+    <Copyright>Copyright (c) 2026 Jeno Laszlo</Copyright>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
     <NoWarn>$(NoWarn);1591</NoWarn>
+  </PropertyGroup>
+
+  <!--
+    Package README: the repository README is packaged by the shared
+    Directory.Build.props. The harness-specific README stays repository
+    documentation under eng/mutation-harness/ (eng/ tooling is not shipped as
+    a separate package family), so no second root-level README is added here
+    and the shared product packaging configuration is left untouched.
+  -->
+  <PropertyGroup>
+    <NoWarn>$(NoWarn);NU5104</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>
