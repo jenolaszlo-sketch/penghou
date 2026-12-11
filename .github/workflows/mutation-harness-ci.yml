@@ -40,6 +40,9 @@ jobs:
             8.0.x
             10.0.x
 
+      - name: Build out-of-process fixture server (launched child process)
+        run: dotnet build eng/mutation-harness/Fixtures/ProcessBoundaryFixture/Server/Server.csproj --configuration Release
+
       - name: Build harness
         run: dotnet build eng/mutation-harness/MutationHarness.slnx --configuration Release --framework ${{ matrix.tfm }}
 
