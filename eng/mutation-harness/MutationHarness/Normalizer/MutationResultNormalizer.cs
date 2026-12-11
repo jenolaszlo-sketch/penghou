@@ -283,4 +283,21 @@ public sealed class NormalizedMutationResult
     public Normalizer.MutationArtifacts Artifacts { get; set; } = new();
     public Normalizer.EvidenceHashes EvidenceHashes { get; set; } = new();
     public string ConfigurationIdentity { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Provenance binding. Required by NC-06 (source freshness), NC-11 (scope
+    /// containment) and NC-12 (comparability): a measurement without a binding
+    /// cannot be checked against any of them.
+    /// </summary>
+    public CampaignIdentity? CampaignIdentity { get; set; }
+}
+
+/// <summary>Provenance of a normalized measurement.</summary>
+public sealed class CampaignIdentity
+{
+    public string ProjectId { get; set; } = string.Empty;
+    public string Component { get; set; } = string.Empty;
+    public string SourceRevision { get; set; } = string.Empty;
+    public string TestSourceRevision { get; set; } = string.Empty;
+    public string ExecutionEnvironment { get; set; } = string.Empty;
 }
