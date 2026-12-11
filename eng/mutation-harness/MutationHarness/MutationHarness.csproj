@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Penghou engineering-assurance tooling (eng/), NOT a published product library.
+    Penghou's product vocabulary uses "Mutation" for resource-write authorization
+    (Penghou.IO.Abstractions.MutationStartRequest). This harness is a different
+    concept: deliberate source-code mutation to measure test-suite effectiveness.
+    Keeping it under eng/ with IsPackable=false preserves that separation.
+  -->
+  <PropertyGroup>
+    <OutputType>Library</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <AssemblyName>MutationHarness</AssemblyName>
+    <RootNamespace>MutationHarness</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <Version>1.0.0</Version>
+    <!-- Tool project: public-API XML comments are not required for eng tooling. -->
+    <NoWarn>$(NoWarn);1591</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
+    <PackageReference Include="System.CommandLine" Version="2.0.0-beta4.22272.1" />
+    <PackageReference Include="Microsoft.Extensions.Hosting" Version="8.0.0" />
+    <PackageReference Include="Microsoft.Extensions.Logging" Version="8.0.0" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="8.0.0" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Console" Version="8.0.0" />
+    <PackageReference Include="System.Text.Json" Version="8.0.5" />
+  </ItemGroup>
+
+</Project>

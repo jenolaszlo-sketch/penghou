@@ -1,0 +1,199 @@
+[
+  {
+    "variantId": "DV-FX-01-01",
+    "sourceFilePath": "MutationQualificationFixture/Functions.cs",
+    "mutationDescription": "Boolean condition inversion: IsPositive n>0 -> n<0",
+    "category": "boolean-condition-inversion",
+    "contractId": "FX-01",
+    "expectedDetectingTest": "IsPositive_MatchesTruthTable",
+    "expectedFailureReason": "Assert.Equal() Failure",
+    "codeChange": {
+      "originalCode": "return n > 0;",
+      "mutatedCode": "return n < 0;",
+      "startLine": 27,
+      "endLine": 27
+    }
+  },
+  {
+    "variantId": "DV-FX-02-01",
+    "sourceFilePath": "MutationQualificationFixture/Functions.cs",
+    "mutationDescription": "Boundary condition error: ClampToRange v<lo -> v<=lo",
+    "category": "boundary-condition-error",
+    "contractId": "FX-02",
+    "expectedDetectingTest": "ClampToRange_MatchesTruthTable",
+    "expectedFailureReason": "Assert.Equal() Failure",
+    "codeChange": {
+      "originalCode": "if (v < lo) return lo;",
+      "mutatedCode": "if (v <= lo) return lo;",
+      "startLine": 40,
+      "endLine": 40
+    }
+  },
+  {
+    "variantId": "DV-FX-03-01",
+    "sourceFilePath": "MutationQualificationFixture/Functions.cs",
+    "mutationDescription": "Arithmetic error: Add a+b -> a-b",
+    "category": "arithmetic-error",
+    "contractId": "FX-03",
+    "expectedDetectingTest": "Add_MatchesTruthTable",
+    "expectedFailureReason": "Assert.Equal() Failure",
+    "codeChange": {
+      "originalCode": "return a + b;",
+      "mutatedCode": "return a - b;",
+      "startLine": 55,
+      "endLine": 55
+    }
+  },
+  {
+    "variantId": "DV-FX-03-02",
+    "sourceFilePath": "MutationQualificationFixture/Functions.cs",
+    "mutationDescription": "Incorrect return value: Add returns constant 0",
+    "category": "incorrect-return-value",
+    "contractId": "FX-03",
+    "expectedDetectingTest": "Add_MatchesTruthTable",
+    "expectedFailureReason": "Assert.Equal() Failure",
+    "codeChange": {
+      "originalCode": "return a + b;",
+      "mutatedCode": "return 0;",
+      "startLine": 55,
+      "endLine": 55
+    }
+  },
+  {
+    "variantId": "DV-FX-04-01",
+    "sourceFilePath": "MutationQualificationFixture/Functions.cs",
+    "mutationDescription": "Removed validation: Divide no longer throws on zero divisor",
+    "category": "removed-validation",
+    "contractId": "FX-04",
+    "expectedDetectingTest": "Divide_ZeroDivisor_ThrowsArgumentException",
+    "expectedFailureReason": "Assert.Throws() Failure",
+    "codeChange": {
+      "originalCode": "if (b == 0)",
+      "mutatedCode": "if (false)",
+      "startLine": 68,
+      "endLine": 68
+    }
+  },
+  {
+    "variantId": "DV-FX-04-02",
+    "sourceFilePath": "MutationQualificationFixture/Functions.cs",
+    "mutationDescription": "Incorrect exception handling: Divide throws ArgumentNullException instead of ArgumentException",
+    "category": "incorrect-exception-handling",
+    "contractId": "FX-04",
+    "expectedDetectingTest": "Divide_ZeroDivisor_ThrowsArgumentException",
+    "expectedFailureReason": "Assert.Throws() Failure",
+    "codeChange": {
+      "originalCode": "throw new ArgumentException(\"Divisor must be non-zero.\", nameof(b));",
+      "mutatedCode": "throw new ArgumentNullException(nameof(b));",
+      "startLine": 69,
+      "endLine": 69
+    }
+  },
+  {
+    "variantId": "DV-FX-05-01",
+    "sourceFilePath": "MutationQualificationFixture/Functions.cs",
+    "mutationDescription": "Fail-open authorization: CanAccess returns true for any non-null role",
+    "category": "fail-open-authorization",
+    "contractId": "FX-05",
+    "expectedDetectingTest": "CanAccess_MatchesTruthTable",
+    "expectedFailureReason": "Assert.Equal() Failure",
+    "codeChange": {
+      "originalCode": "return role == \"admin\" || role == \"user\";",
+      "mutatedCode": "return true;",
+      "startLine": 87,
+      "endLine": 87
+    }
+  },
+  {
+    "variantId": "DV-FX-05-02",
+    "sourceFilePath": "MutationQualificationFixture/Functions.cs",
+    "mutationDescription": "Removed null validation: CanAccess null guard removed, returns false for null via role==\"admin\" (false) but then || role==\"user\" NRE",
+    "category": "removed-validation",
+    "contractId": "FX-05",
+    "expectedDetectingTest": "CanAccess_MatchesTruthTable",
+    "expectedFailureReason": "Assert.Equal() Failure",
+    "codeChange": {
+      "originalCode": "return role == \"admin\" || role == \"user\";",
+      "mutatedCode": "return role.ToUpper() == \"ADMIN\" || role.ToUpper() == \"USER\";",
+      "startLine": 87,
+      "endLine": 87
+    }
+  },
+  {
+    "variantId": "DV-FX-06-01",
+    "sourceFilePath": "MutationQualificationFixture/Functions.cs",
+    "mutationDescription": "Incorrect state transition: running+fail returns idle instead of failed",
+    "category": "incorrect-state-transition",
+    "contractId": "FX-06",
+    "expectedDetectingTest": "AdvanceState_MatchesTruthTable",
+    "expectedFailureReason": "Assert.Equal() Failure",
+    "codeChange": {
+      "originalCode": "(\"running\", \"fail\") => \"failed\",",
+      "mutatedCode": "(\"running\", \"fail\") => \"idle\",",
+      "startLine": 112,
+      "endLine": 112
+    }
+  },
+  {
+    "variantId": "DV-FX-07-01",
+    "sourceFilePath": "MutationQualificationFixture/Functions.cs",
+    "mutationDescription": "Incorrect cancellation behaviour: ThrowIfCancellationRequested call removed from loop",
+    "category": "incorrect-async-cancellation",
+    "contractId": "FX-07",
+    "expectedDetectingTest": "CancellableWork_CancelledToken_ThrowsOperationCanceled",
+    "expectedFailureReason": "ThrowsAsync() Failure",
+    "codeChange": {
+      "originalCode": "ct.ThrowIfCancellationRequested();",
+      "mutatedCode": "// cancellation check removed",
+      "startLine": 130,
+      "endLine": 130
+    }
+  },
+  {
+    "variantId": "DV-FX-08-01",
+    "sourceFilePath": "MutationQualificationFixture/Functions.cs",
+    "mutationDescription": "Mutation of code outside the exercised execution boundary: body only reached when flag=true",
+    "category": "mutation-outside-execution-boundary",
+    "contractId": "FX-08",
+    "expectedDetectingTest": "Reachable_MatchesTruthTable",
+    "expectedFailureReason": "NONE_EXPECTED_SURVIVAL",
+    "codeChange": {
+      "originalCode": "total += 42;",
+      "mutatedCode": "total += 99;",
+      "startLine": 151,
+      "endLine": 151
+    }
+  },
+  {
+    "variantId": "DV-FX-08-02",
+    "sourceFilePath": "MutationQualificationFixture/Functions.cs",
+    "mutationDescription": "Control variant: applying NO mutation (identity change) must NOT be classified as killed",
+    "category": "control-no-mutation",
+    "contractId": "FX-08-CONTROL",
+    "expectedDetectingTest": "NONE_CONTROL",
+    "expectedFailureReason": "NONE_CONTROL",
+    "codeChange": {
+      "originalCode": "total += 42;",
+      "mutatedCode": "total += 42;",
+      "startLine": 151,
+      "endLine": 151
+    }
+  },
+  {
+    "variantId": "DV-FX-08-03",
+    "sourceFilePath": "MutationQualificationFixture/Functions.cs",
+    "mutationDescription": "Compile-error variant: intentionally invalid C# that must be classified CompileError not Killed",
+    "category": "compile-error-control",
+    "contractId": "FX-08-COMPILE",
+    "expectedDetectingTest": "NONE_COMPILE_ERROR",
+    "expectedFailureReason": "NONE_COMPILE_ERROR",
+    "codeChange": {
+      "originalCode": "total += 42;",
+      "mutatedCode": "total += ; // intentional syntax error",
+      "startLine": 151,
+      "endLine": 151
+    }
+  }
+]
+
+

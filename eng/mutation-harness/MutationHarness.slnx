@@ -1,0 +1,12 @@
+<Solution>
+  <Folder Name="/MutationHarness/">
+    <Project Path="MutationHarness/MutationHarness.csproj" />
+  </Folder>
+  <Folder Name="/MutationHarness.Tests/">
+    <Project Path="MutationHarness.Tests/MutationHarness.Tests.csproj" />
+  </Folder>
+  <Folder Name="/Fixtures/">
+    <Project Path="Fixtures/MutationQualificationFixture/MutationQualificationFixture.csproj" />
+    <Project Path="Fixtures/MutationQualificationFixture.Tests/MutationQualificationFixture.Tests.csproj" />
+  </Folder>
+</Solution>
