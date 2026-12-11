@@ -1,0 +1,97 @@
+name: Mutation Harness (reusable)
+
+# Reusable harness workflow for downstream consumer repositories.
+#
+# Architecture: Penghou owns the implementation, NuGet distributes versioned CLI
+# packages, consumers pin an EXACT harness version, and consumers own their own
+# mutation configuration, test suites and policies. This workflow only
+# orchestrates execution and preserves evidence.
+#
+# Consumers should reference this workflow by an immutable commit identity rather
+# than a moving branch.
+
+on:
+  workflow_call:
+    inputs:
+      harness-version:
+        description: 'Exact Penghou.MutationHarness.Tool version to pin'
+        required: true
+        type: string
+      adapter:
+        description: 'Adapter to use (StrykerDotNet, CargoMutants, StrykerJS, DefectiveVariants)'
+        required: false
+        type: string
+        default: StrykerDotNet
+      config-path:
+        description: 'Path to the campaign configuration file owned by the consumer'
+        required: true
+        type: string
+      evidence-path:
+        description: 'Path where the harness should write evidence'
+        required: false
+        type: string
+        default: './mutation-evidence'
+      max-mutants:
+        description: 'Bounded mutation population for this run'
+        required: false
+        type: number
+        default: 0
+    outputs:
+      qualification-status:
+        description: 'Harness-reported qualification status for the campaign'
+        value: ${{ jobs.run.outputs.qualification-status }}
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    name: Mutation campaign
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    outputs:
+      qualification-status: ${{ steps.run.outputs.qualification-status }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Install pinned harness tool
+        run: |
+          dotnet new tool-manifest
+          dotnet tool install Penghou.MutationHarness.Tool \
+            --version "${{ inputs.harness-version }}"
+          dotnet tool restore
+
+      - name: Validate campaign configuration
+        run: dotnet mh validate --config "${{ inputs.config-path }}" --json
+
+      - name: Plan campaign
+        run: dotnet mh plan --config "${{ inputs.config-path }}" --json
+
+      # A failed qualification must never be indistinguishable from success.
+      # `|| true` is intentionally NOT used on the qualification step: a nonzero
+      # exit code propagates and fails the job.
+      - name: Execute bounded campaign
+        id: run
+        run: |
+          set -o pipefail
+          dotnet mh run --config "${{ inputs.config-path }}" --json \
+            | tee "${{ inputs.evidence-path }}/campaign.json"
+          status=$?
+          echo "qualification-status=$status" >> "$GITHUB_OUTPUT"
+          exit $status
+
+      - name: Preserve evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mutation-harness-evidence-${{ github.run_id }}
+          path: ${{ inputs.evidence-path }}
+          retention-days: 30
+          if-no-files-found: warn

@@ -1,0 +1,148 @@
+name: Mutation Harness Publish
+
+# PREPARED BUT NOT AUTHORIZED.
+#
+# This workflow is the manually gated distribution path for the
+# Penghou.MutationHarness.Tool package. It is deliberately NOT triggered
+# automatically, and it must not be invoked until the owner has:
+#
+#   1. Accepted the harness qualification package.
+#   2. Authorized a specific canonical release revision (the commit input).
+#   3. Created a NuGet trusted-publisher (OIDC) approval for this repository,
+#      approval ID recorded in the commission evidence.
+#
+# It is modelled on Penghou's existing OIDC publication security model
+# (.github/workflows/publish.yml) rather than introducing a new credential type.
+
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: 'Exact admitted canonical release commit SHA (40 hex)'
+        required: true
+        type: string
+      package-version:
+        description: 'Package version to publish (must match the candidate package)'
+        required: true
+        type: string
+      approval-id:
+        description: 'Owner publication authorization identifier'
+        required: true
+        type: string
+      reason:
+        description: 'Release justification recorded in the release evidence'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Verify release candidate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      verified-commit: ${{ steps.verify.outputs.verified-commit }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.commit }}
+          fetch-depth: 0
+
+      - name: Verify exact commit identity
+        id: verify
+        run: |
+          set -euo pipefail
+          actual="$(git rev-parse HEAD)"
+          if [ "$actual" != "${{ inputs.commit }}" ]; then
+            echo "FATAL: requested commit ${{ inputs.commit }} but HEAD is $actual" >&2
+            exit 1
+          fi
+          echo "verified-commit=$actual" >> "$GITHUB_OUTPUT"
+          echo "Release candidate verified: $actual"
+
+      - name: Build and pack candidate
+        run: dotnet pack eng/mutation-harness/MutationHarness.Cli/MutationHarness.Cli.csproj --configuration Release --output ./nupkg
+
+      - name: Verify exact package identity and version
+        run: |
+          set -euo pipefail
+          expected="Penghou.MutationHarness.Tool.${{ inputs.package-version }}.nupkg"
+          if [ ! -f "./nupkg/$expected" ]; then
+            echo "FATAL: expected $expected, found:" >&2
+            ls -l ./nupkg >&2
+            exit 1
+          fi
+          sha256sum "./nupkg/$expected" | tee package-sha256.txt
+          echo "Package identity verified: $expected"
+
+      - name: Package-only consumer verification
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/release-consumer"
+          mkdir -p "$work"
+          dotnet new tool-manifest --output "$work"
+          dotnet tool install "Penghou.MutationHarness.Tool" \
+            --version "${{ inputs.package-version }}" \
+            --add-source "$GITHUB_WORKSPACE/nupkg" \
+            --tool-manifest "$work/.config/dotnet-tools.json"
+          (cd "$work" && dotnet mh version --json)
+          (cd "$work" && dotnet mh doctor --json || true)
+
+      - name: Upload qualified package bytes
+        uses: actions/upload-artifact@v4
+        with:
+          name: mutation-harness-release-${{ inputs.package-version }}
+          path: |
+            ./nupkg/*.nupkg
+            package-sha256.txt
+          retention-days: 30
+          if-no-files-found: error
+
+  publish:
+    name: Publish to NuGet.org
+    needs: verify
+    runs-on: ubuntu-latest
+    environment: mutation-harness-release
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.verify.outputs.verified-commit }}
+
+      - name: Download verified package bytes
+        uses: actions/download-artifact@v4
+        with:
+          name: mutation-harness-release-${{ inputs.package-version }}
+          path: ./release
+
+      - name: Re-verify package hashes before publication
+        run: |
+          set -euo pipefail
+          cat ./release/package-sha256.txt
+          sha256sum --check ./release/package-sha256.txt
+
+      - name: NuGet login (OIDC trusted publisher)
+        id: login
+        run: |
+          set -euo pipefail
+          if [ -z "${{ vars.NUGET_TRUSTED_PUBLISHER_CONFIGURED }}" ]; then
+            echo "FATAL: NuGet trusted publisher not configured for this repository." >&2
+            echo "Owner action required: create a trusted publisher in NuGet for" >&2
+            echo "  repository jenolaszlo-sketch/penghou, workflow" >&2
+            echo "  .github/workflows/mutation-harness-publish.yml, environment" >&2
+            echo "  mutation-harness-release." >&2
+            exit 1
+          fi
+          echo "Trusted publisher configuration present."
+
+      - name: Push to NuGet.org
+        run: |
+          set -euo pipefail
+          dotnet nuget push "./release/Penghou.MutationHarness.Tool.${{ inputs.package-version }}.nupkg" \
+            --source https://api.nuget.org/v3/index.json \
+            --skip-duplicate
