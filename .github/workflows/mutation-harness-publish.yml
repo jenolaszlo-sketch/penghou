@@ -83,13 +83,14 @@ jobs:
           set -euo pipefail
           work="$RUNNER_TEMP/release-consumer"
           mkdir -p "$work"
-          dotnet new tool-manifest --output "$work"
+          cd "$work"
+          dotnet new tool-manifest
           dotnet tool install "Penghou.MutationHarness.Tool" \
             --version "${{ inputs.package-version }}" \
-            --add-source "$GITHUB_WORKSPACE/nupkg" \
-            --tool-manifest "$work/.config/dotnet-tools.json"
-          (cd "$work" && dotnet mh version --json)
-          (cd "$work" && dotnet mh doctor --json || true)
+            --add-source "$GITHUB_WORKSPACE/nupkg"
+          dotnet tool restore --add-source "$GITHUB_WORKSPACE/nupkg"
+          dotnet mh version --json
+          dotnet mh doctor --json || true
 
       - name: Upload qualified package bytes
         uses: actions/upload-artifact@v4

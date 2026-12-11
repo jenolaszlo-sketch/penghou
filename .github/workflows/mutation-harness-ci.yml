@@ -96,14 +96,16 @@ jobs:
           set -euo pipefail
           work="$RUNNER_TEMP/mh-consumer"
           mkdir -p "$work"
-          dotnet new tool-manifest --output "$work"
+          # Realistic consumer flow: create the manifest IN the consumer directory
+          # (dotnet new tool-manifest --output writes dotnet-tools.json directly,
+          #  while the default writes .config/dotnet-tools.json).
+          cd "$work"
+          dotnet new tool-manifest
           dotnet tool install Penghou.MutationHarness.Tool \
-            --version 0.1.0-preview.1 --add-source "$GITHUB_WORKSPACE/nupkg" \
-            --tool-manifest "$work/.config/dotnet-tools.json"
-          dotnet tool restore --tool-manifest "$work/.config/dotnet-tools.json" \
-            --add-source "$GITHUB_WORKSPACE/nupkg"
-          (cd "$work" && dotnet mh version --json)
-          (cd "$work" && dotnet mh doctor --json || true)
+            --version 0.1.0-preview.1 --add-source "$GITHUB_WORKSPACE/nupkg"
+          dotnet tool restore --add-source "$GITHUB_WORKSPACE/nupkg"
+          dotnet mh version --json
+          dotnet mh doctor --json || true
 
       - name: Fail-closed exit-code contract
         shell: bash
