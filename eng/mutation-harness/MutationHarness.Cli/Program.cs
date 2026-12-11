@@ -129,14 +129,7 @@ public static class Program
         root.AddCommand(cmd);
     }
 
-    private static bool CheckTool(string adapter) => adapter switch
-    {
-        "StrykerDotNet" => HasTool("dotnet", "--version"),
-        "CargoMutants" => HasTool("cargo", "--version"),
-        "StrykerJS" => HasTool("npx", "--version"),
-        "DefectiveVariants" => true, // harness-internal, no external tool required
-        _ => false
-    };
+    private static bool CheckTool(string adapter) => HasMutationTool(adapter);
 
     private static bool HasTool(string file, string probe)
     {
@@ -153,11 +146,26 @@ public static class Program
             };
             var p = System.Diagnostics.Process.Start(psi);
             if (p is null) return false;
-            p.WaitForExit(5000);
+            p.WaitForExit(8000);
             return p.ExitCode == 0;
         }
         catch { return false; }
     }
+
+    /// <summary>
+    /// Probes the ACTUAL mutation tool, not merely the host CLI.
+    /// `dotnet --version` succeeding proves the .NET CLI exists, not that the
+    /// Stryker global/local tool is installed — reporting `true` on that basis
+    /// would be a false diagnostic, so the adapter's real entry point is probed.
+    /// </summary>
+    private static bool HasMutationTool(string adapter) => adapter switch
+    {
+        "StrykerDotNet" => HasTool("dotnet", "stryker --version"),
+        "CargoMutants" => HasTool("cargo", "mutants --version"),
+        "StrykerJS" => HasTool("npx", "stryker --version"),
+        "DefectiveVariants" => true, // harness-internal, no external tool required
+        _ => false
+    };
 
     private static void AddValidate(RootCommand root, Option<bool> json)
     {
@@ -329,12 +337,9 @@ public static class Program
                 errors.Add($"testTarget not found under repository: {file.TestTarget}");
 
             // An unsupported adapter must fail explicitly (never simulate success).
-            if (file.Adapter is "StrykerDotNet" or "CargoMutants" or "StrykerJS")
+            if (!HasMutationTool(file.Adapter))
             {
-                if (!HasTool(file.Adapter == "CargoMutants" ? "cargo" : file.Adapter == "StrykerJS" ? "npx" : "dotnet", "--version"))
-                {
-                    errors.Add($"adapter '{file.Adapter}' toolchain is not available in this environment; the campaign is REJECTED, not simulated");
-                }
+                errors.Add($"adapter '{file.Adapter}' mutation toolchain is not installed in this environment; the campaign is REJECTED, not simulated");
             }
 
             if (errors.Count > 0)
