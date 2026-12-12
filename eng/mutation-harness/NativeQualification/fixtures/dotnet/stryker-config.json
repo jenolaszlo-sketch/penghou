@@ -21,8 +21,6 @@
     "timeout-ms": 30000,
     "concurrency": 2,
     "break-on-initial-test-failure": true,
-    "baseline": false,
-    "diagnostics": false,
     "log-level": "info"
   }
 }
