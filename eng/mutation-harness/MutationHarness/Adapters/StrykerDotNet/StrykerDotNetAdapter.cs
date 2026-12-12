@@ -174,6 +174,17 @@ public sealed class StrykerDotNetAdapter : IMutationAdapter
         }
     }
 
+    /// <summary>
+    /// Builds the Stryker.NET invocation.
+    ///
+    /// DEFECT FIX (native qualification, Phase B): the previous implementation
+    /// emitted CLI switches that Stryker.NET 4.2.0 does not accept
+    /// (--output, --excluded-mutations, --log-level, --max-concurrent-test-runners,
+    /// --timeout-ms, --diagnostics). A native campaign could therefore never have
+    /// started. Settings are now carried in a generated config file using the
+    /// engine's allowed key set, and the CLI invocation is reduced to the config
+    /// file plus the genuinely supported switches.
+    /// </summary>
     private string BuildStrykerArguments(StrykerConfiguration config)
     {
         var args = new List<string> { "stryker" };
@@ -188,20 +199,10 @@ public sealed class StrykerDotNetAdapter : IMutationAdapter
             args.Add($"--mutation-level {config.MutationLevel}");
         }
 
-        if (config.ExcludedMutations.Any())
+        if (config.Reporters.Count > 0)
         {
-            args.Add($"--excluded-mutations {string.Join(",", config.ExcludedMutations)}");
+            args.Add($"--reporter {string.Join(" ", config.Reporters)}");
         }
-
-        args.Add($"--max-concurrent-test-runners {config.MaxConcurrentTestRunners}");
-        args.Add($"--timeout-ms {config.TimeoutMs}");
-
-        foreach (var reporter in config.Reporters)
-        {
-            args.Add($"--reporters {reporter}");
-        }
-
-        args.Add($"--output \"{config.OutputDirectory}\"");
 
         if (config.BreakOnInitialTestFailure)
             args.Add("--break-on-initial-test-failure");
@@ -211,11 +212,6 @@ public sealed class StrykerDotNetAdapter : IMutationAdapter
 
         if (!string.IsNullOrWhiteSpace(config.Since))
             args.Add($"--since {config.Since}");
-
-        if (config.Diagnostics)
-            args.Add("--diagnostics");
-
-        args.Add($"--log-level {config.LogLevel}");
 
         return string.Join(" ", args);
     }

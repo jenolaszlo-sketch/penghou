@@ -9,18 +9,14 @@
       "markdown",
       "cleartext"
     ],
-    "output": "mutation-reports",
     "thresholds": {
       "high": 80,
       "low": 60,
       "break": 50
     },
     "mutation-level": "standard",
-    "excluded-mutations": [],
-    "max-concurrent-test-runners": 2,
-    "timeout-ms": 30000,
     "concurrency": 2,
     "break-on-initial-test-failure": true,
-    "log-level": "info"
+    "verbosity": "info"
   }
 }
