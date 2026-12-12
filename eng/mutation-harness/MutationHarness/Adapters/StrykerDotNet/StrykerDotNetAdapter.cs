@@ -191,7 +191,13 @@ public sealed class StrykerDotNetAdapter : IMutationAdapter
 
         if (!string.IsNullOrWhiteSpace(config.ConfigFilePath))
         {
-            args.Add($"--config-file \"{config.ConfigFilePath}\"");
+            // Portable path contract (Phase B): engine-facing paths are normalized to the
+            // platform-native separator so Windows and Linux behave identically. The predecessor
+            // passed POSIX separators straight through, which aborted the Linux native campaign
+            // with "System.FormatException: Commandline could not be parsed".
+            var nativeConfig = MutationHarness.NativeQualification.PathContract
+                .ToNativeSeparators(config.ConfigFilePath);
+            args.Add($"--config-file \"{nativeConfig}\"");
         }
 
         if (!string.IsNullOrWhiteSpace(config.MutationLevel) && config.MutationLevel != "standard")

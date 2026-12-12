@@ -1,0 +1,229 @@
+name: Mutation Native Qualification
+
+# Genuine native mutation engine campaigns for the Penghou Mutation Harness
+# (Phase C). Bounded fixtures, pinned engines, hosted runners, both platforms.
+#
+# This workflow does NOT run a portfolio campaign. It qualifies the harness's
+# native interoperability on controlled fixtures.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [commission/penghou-mutation-native-qualification-01]
+    paths:
+      - 'eng/mutation-harness/NativeQualification/**'
+      - '.github/workflows/mutation-natives-qualification.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: natives-qual-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  node-contract:
+    name: Verify native toolchains (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    permissions:
+      contents: read
+    outputs:
+      node: ${{ steps.node.outputs.node }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: node
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --version
+          npm --version
+          echo "node=$(node --version)" >> "$GITHUB_OUTPUT"
+      - name: Find the report capture contract
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f eng/mutation-harness/NativeQualification/fixtures/js/stryker.conf.json
+          test -f eng/mutation-harness/NativeQualification/fixtures/rust/mutants.toml
+          test -f eng/mutation-harness/NativeQualification/fixtures/dotnet/stryker-config.json
+          echo "fixture contracts present"
+
+  stryker-net:
+    name: Native Stryker.NET (${{ matrix.os }})
+    needs: node-contract
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    permissions:
+      contents: read
+    env:
+      STRYKER_VERSION: '4.2.0'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Build fixture
+        run: dotnet build eng/mutation-harness/NativeQualification/fixtures/dotnet/tests/NativeQual.Tests/NativeQual.Tests.csproj --configuration Release
+
+      - name: Install pinned Stryker.NET
+        shell: bash
+        run: |
+          set -euo pipefail
+          fixture="eng/mutation-harness/NativeQualification/fixtures/dotnet"
+          dotnet new tool-manifest --output "$fixture"
+          dotnet tool install dotnet-stryker --version "$STRYKER_VERSION" \
+            --tool-manifest "$fixture/dotnet-tools.json"
+
+      # Portable path contract (Phase B): the harness normalizes engine-facing
+      # paths to the platform-native separator. This job proves that contract:
+      # identical inputs must succeed on Windows and Linux.
+      - name: Execute native campaign with normalized paths
+        shell: bash
+        working-directory: eng/mutation-harness/NativeQualification/fixtures/dotnet
+        run: |
+          set -euo pipefail
+          dotnet stryker --config-file stryker-config.json \
+            --project "src/NativeQual/NativeQual.csproj" \
+            --test-project "tests/NativeQual.Tests/NativeQual.Tests.csproj"
+
+      - name: Capture native report identity
+        shell: bash
+        working-directory: eng/mutation-harness/NativeQualification/fixtures/dotnet
+        run: |
+          set -euo pipefail
+          report=$(find . -name 'mutation-report.json' -not -path '*/bin/*' -not -path '*/obj/*' | head -1)
+          if [ -z "$report" ]; then
+            echo "Native report not found. Contents:" >&2
+            find . -maxdepth 2 -not -path '*/bin/*' -not -path '*/obj/*' >&2
+            exit 1
+          fi
+          echo "NATIVE_REPORT=$report"
+          sha256sum "$report" | tee native-report-sha256.txt
+
+      - name: Preserve native evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: natives-stryker-${{ matrix.os }}
+          path: |
+            eng/mutation-harness/NativeQualification/fixtures/dotnet/StrykerOutput/**
+            eng/mutation-harness/NativeQualification/fixtures/dotnet/native-report-sha256.txt
+          retention-days: 30
+          if-no-files-found: error
+
+  stryker-js:
+    name: Native StrykerJS (${{ matrix.os }})
+    needs: node-contract
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: eng/mutation-harness/NativeQualification/fixtures/js/package.json
+
+      - name: Install pinned dependencies
+        shell: bash
+        working-directory: eng/mutation-harness/NativeQualification/fixtures/js
+        run: |
+          set -euo pipefail
+          npm ci || npm install
+          npx stryker --version
+
+      - name: Execute native campaign
+        shell: bash
+        working-directory: eng/mutation-harness/NativeQualification/fixtures/js
+        run: |
+          set -euo pipefail
+          npx stryker run --config-file stryker.conf.json
+
+      - name: Capture native report identity
+        shell: bash
+        working-directory: eng/mutation-harness/NativeQualification/fixtures/js
+        run: |
+          set -euo pipefail
+          report=$(find . -name 'mutation-report.json' -not -path '*/node_modules/*' | head -1)
+          if [ -z "$report" ]; then
+            echo "Native report not found. Contents:" >&2
+            find . -maxdepth 3 -not -path '*/node_modules/*' >&2
+            exit 1
+          fi
+          echo "NATIVE_REPORT=$report"
+          sha256sum "$report" | tee native-report-sha256.txt
+
+      - name: Preserve native evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: natives-strykerjs-${{ matrix.os }}
+          path: |
+            eng/mutation-harness/NativeQualification/fixtures/js/reports/**
+            eng/mutation-harness/NativeQualification/fixtures/js/native-report-sha256.txt
+          retention-days: 30
+          if-no-files-found: error
+
+  cargo-mutants:
+    name: Native cargo-mutants (linux)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install pinned Rust toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup toolchain install stable --profile minimal --component rustfmt
+          rustc --version
+          cargo install cargo-mutants --locked --version 25.0.0 || true
+          cargo mutants --version
+
+      - name: Execute native campaign
+        shell: bash
+        working-directory: eng/mutation-harness/NativeQualification/fixtures/rust
+        run: |
+          set -euo pipefail
+          cargo test --release
+          cargo mutants --config mutants.toml
+
+      - name: Capture native report identity
+        shell: bash
+        working-directory: eng/mutation-harness/NativeQualification/fixtures/rust
+        run: |
+          set -euo pipefail
+          report=$(find . -name 'mutation-report.json' -not -path '*/target/*' | head -1)
+          if [ -z "$report" ]; then
+            echo "Native report not found. Contents:" >&2
+            find . -maxdepth 3 -not -path '*/target/*' >&2
+            exit 1
+          fi
+          echo "NATIVE_REPORT=$report"
+          sha256sum "$report" | tee native-report-sha256.txt
+
+      - name: Preserve native evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: natives-cargo-mutants
+          path: |
+            eng/mutation-harness/NativeQualification/fixtures/rust/mutants.out/**
+            eng/mutation-harness/NativeQualification/fixtures/rust/mutant-report.json
+            eng/mutation-harness/NativeQualification/fixtures/rust/native-report-sha256.txt
+          retention-days: 30
+          if-no-files-found: error

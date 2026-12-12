@@ -1,0 +1,12 @@
+[package]
+name = "native-qual-rust"
+version = "1.0.0"
+edition = "2021"
+
+[lib]
+name = "native_qual_rust"
+path = "src/lib.rs"
+
+[dependencies]
+
+[dev-dependencies]

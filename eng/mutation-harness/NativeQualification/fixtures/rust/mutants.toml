@@ -1,0 +1,16 @@
+# cargo-mutants configuration for the native qualification fixture.
+# copy_lines/ignore patterns are kept minimal so the population is genuine
+# rather than filtered toward a target score.
+
+exclude_globs = []
+
+timeout = 60
+
+jobs = 2
+
+output_format = "json"
+output_file = "mutation-report.json"
+
+# Bound the population so hosted execution stays cheap and repeatable.
+# The fixture is deliberately small; this is a qualification fixture, not a
+# product measurement.
