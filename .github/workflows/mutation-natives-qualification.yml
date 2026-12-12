@@ -144,11 +144,12 @@ jobs:
         working-directory: eng/mutation-harness/NativeQualification/fixtures/js
         run: |
           set -euo pipefail
-          # The fixture does not commit a package-lock.json; reproducible restoration
-          # is verified separately in the package-consumer job, which pins from the
-          # built package. Here a plain install keeps the fixture self-contained.
           npm install --no-package-lock
-          npx stryker --version
+          # Record the ACTUAL resolved engine identity rather than assuming it.
+          npx stryker --version | tee engine-version.txt
+          node -e "const p=require('./package-lock.json');" 2>/dev/null || true
+          npm ls @stryker-mutator/core --depth=0 --json 2>/dev/null | head -3 || true
+          echo "resolved stryker identity recorded above"
 
       - name: Execute native campaign
         shell: bash
@@ -202,11 +203,23 @@ jobs:
         shell: bash
         working-directory: eng/mutation-harness/NativeQualification/fixtures/rust
         run: |
-          set -euo pipefail
+          set -uo pipefail
           cargo test --release
           # cargo-mutants reads mutants.toml from the current directory automatically;
-          # there is no --config flag on 25.0.0.
+          # there is no --config flag on 25.0.0. It exits non-zero when mutants
+          # survive (its CI gate), which is a campaign OUTCOME, not a harness
+          # failure — so the exit status is captured and reported instead of
+          # aborting the job.
+          set +e
           cargo mutants
+          status=$?
+          set -e
+          echo "cargo-mutants exit status: $status"
+          if [ "$status" -ne 0 ] && [ "$status" -ne 2 ]; then
+            echo "cargo-mutants failed unexpectedly" >&2
+            exit "$status"
+          fi
+          echo "cargo-mutants campaign completed (exit 0 = all caught, 2 = mutants survived)"
 
       - name: Capture native report identity
         shell: bash
