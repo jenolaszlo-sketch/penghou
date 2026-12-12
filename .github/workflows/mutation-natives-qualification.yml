@@ -76,14 +76,19 @@ jobs:
 
       - name: Install pinned Stryker.NET
         shell: bash
+        working-directory: eng/mutation-harness/NativeQualification/fixtures/dotnet
         run: |
           set -euo pipefail
-          fixture="eng/mutation-harness/NativeQualification/fixtures/dotnet"
           # The pinned tool manifest is version controlled; restore it rather
           # than creating it, so the engine version is reproducible from the
           # repository rather than from whatever the registry serves today.
-          dotnet tool restore --tool-manifest "$fixture/dotnet-tools.json"
-          dotnet stryker --version
+          # dotnet stryker resolves the tool from the manifest in the CURRENT
+          # directory, so this step must run inside the fixture.
+          dotnet tool restore
+          # Stryker.NET 4.x has no --version switch (it expects a value for
+          # --version); the restored tool identity is recorded from the tool
+          # manifest itself instead of from an assumed flag.
+          dotnet tool list
 
       # Portable path contract (Phase B): the harness normalizes engine-facing
       # paths to the platform-native separator. This job proves that contract:
@@ -147,7 +152,10 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          # StrykerJS 10.x declares engines: node >= 22.0.0. Node 20 installs
+          # but the engine refuses to run; the fixture was verified locally on
+          # Node 24 and the hosted job must match that identity.
+          node-version: '24'
           cache: npm
           cache-dependency-path: eng/mutation-harness/NativeQualification/fixtures/js/package.json
 
