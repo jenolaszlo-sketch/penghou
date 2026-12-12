@@ -144,7 +144,10 @@ jobs:
         working-directory: eng/mutation-harness/NativeQualification/fixtures/js
         run: |
           set -euo pipefail
-          npm ci || npm install
+          # The fixture does not commit a package-lock.json; reproducible restoration
+          # is verified separately in the package-consumer job, which pins from the
+          # built package. Here a plain install keeps the fixture self-contained.
+          npm install --no-package-lock
           npx stryker --version
 
       - name: Execute native campaign
@@ -201,7 +204,9 @@ jobs:
         run: |
           set -euo pipefail
           cargo test --release
-          cargo mutants --config mutants.toml
+          # cargo-mutants reads mutants.toml from the current directory automatically;
+          # there is no --config flag on 25.0.0.
+          cargo mutants
 
       - name: Capture native report identity
         shell: bash
