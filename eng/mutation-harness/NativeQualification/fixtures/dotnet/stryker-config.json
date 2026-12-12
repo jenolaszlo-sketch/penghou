@@ -1,9 +1,5 @@
 {
   "stryker-config": {
-    "project": "src/NativeQual/NativeQual.csproj",
-    "test-projects": [
-      "tests/NativeQual.Tests/NativeQual.Tests.csproj"
-    ],
     "reporters": [
       "json",
       "markdown",

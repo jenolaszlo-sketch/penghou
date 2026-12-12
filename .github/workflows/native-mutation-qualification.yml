@@ -58,17 +58,22 @@ jobs:
         working-directory: eng/mutation-harness/NativeQualification/fixtures/dotnet
         run: |
           set -euo pipefail
-          dotnet stryker --config-file stryker-config.json
+          dotnet stryker --config-file stryker-config.json --project "src/NativeQual/NativeQual.csproj" --test-project "tests/NativeQual.Tests/NativeQual.Tests.csproj"
 
       - name: Capture native report identity
         shell: bash
         working-directory: eng/mutation-harness/NativeQualification/fixtures/dotnet
         run: |
           set -euo pipefail
-          report=$(find mutation-reports -name 'mutation-report.json' | head -1)
+          report=$(find . -name 'mutation-report.json' -not -path '*/bin/*' -not -path '*/obj/*' | head -1)
+          if [ -z "$report" ]; then
+            echo "Native report not found. Directory contents:" >&2
+            find . -maxdepth 2 -not -path '*/bin/*' -not -path '*/obj/*' >&2
+            exit 1
+          fi
           echo "NATIVE_REPORT=$report"
           sha256sum "$report" | tee native-report-sha256.txt
-          # Stryker.NET's own reported score, for traceability only.
+          # Stryker.NET's own reported score, recorded for traceability only.
           python3 - "$report" <<'PY'
           import json, sys
           d = json.load(open(sys.argv[1]))
@@ -86,7 +91,7 @@ jobs:
         with:
           name: native-stryker-${{ matrix.os }}
           path: |
-            eng/mutation-harness/NativeQualification/fixtures/dotnet/mutation-reports/**
+            eng/mutation-harness/NativeQualification/fixtures/dotnet/StrykerOutput/**
             eng/mutation-harness/NativeQualification/fixtures/dotnet/native-report-sha256.txt
           retention-days: 30
           if-no-files-found: error
