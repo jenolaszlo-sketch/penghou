@@ -211,6 +211,11 @@ consumer green. The earlier runs produced the defects recorded in §3 — the
 StrykerJS fixture and the cargo evidence loss would not have been found without
 them.
 
+**Reproducibility at the sealed commit:** run `49023193613`, triggered by the
+sealing push itself, reproduced the identical job profile — six of seven jobs
+green, with only Stryker.NET on ubuntu-latest failing on the same upstream
+defect. The green cells are repeatable at the sealed HEAD, not a one-off.
+
 ---
 
 ## 9. Gate register

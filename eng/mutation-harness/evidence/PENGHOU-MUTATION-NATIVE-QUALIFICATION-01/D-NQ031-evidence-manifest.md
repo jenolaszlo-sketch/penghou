@@ -4,6 +4,10 @@
 **Sealed HEAD:** `b6cd8f2cc197d9824fa6057710dc4aa3a005d965`
 **Branch:** `commission/penghou-mutation-native-qualification-01`
 **Productive hosted run:** `49022316719`
+**Reproduction run at the sealed commit:** `49023193613` — identical job profile
+(six of seven jobs green; only Stryker.NET on ubuntu-latest failed, the upstream
+engine defect recorded as R-01). The qualification cells are therefore
+reproducible at the sealed HEAD, not a one-off.
 **Date:** 2026-12-12
 
 Hashes are SHA-256, uppercase hex, matching `mh` output and
