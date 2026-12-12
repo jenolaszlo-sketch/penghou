@@ -45,15 +45,20 @@ jobs:
         run: dotnet build eng/mutation-harness/NativeQualification/fixtures/dotnet/tests/NativeQual.Tests/NativeQual.Tests.csproj --configuration Release
 
       - name: Install pinned Stryker.NET
+        shell: bash
         run: |
-          dotnet new tool-manifest --output eng/mutation-harness/NativeQualification/fixtures/dotnet
-          dotnet tool install dotnet-stryker --version $env:STRYKER_VERSION `
-            --tool-manifest eng/mutation-harness/NativeQualification/fixtures/dotnet/dotnet-tools.json
+          set -euo pipefail
+          fixture="eng/mutation-harness/NativeQualification/fixtures/dotnet"
+          dotnet new tool-manifest --output "$fixture"
+          dotnet tool install dotnet-stryker --version "$STRYKER_VERSION" \
+            --tool-manifest "$fixture/dotnet-tools.json"
 
       - name: Execute bounded native campaign
+        shell: bash
         working-directory: eng/mutation-harness/NativeQualification/fixtures/dotnet
         run: |
-          dotnet stryker --config-file stryker-config.json --reporter json --reporter markdown --reporter cleartext
+          set -euo pipefail
+          dotnet stryker --config-file stryker-config.json
 
       - name: Capture native report identity
         shell: bash
