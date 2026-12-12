@@ -284,7 +284,11 @@ jobs:
   package-consumer:
     name: Independent package consumer (no Penghou source)
     runs-on: ubuntu-latest
+    # The Stryker.NET job is a matrix; its ubuntu leg fails on a known upstream
+    # engine defect, so this job must not be skipped by that failure. It consumes
+    # the windows leg's native evidence, which is the mature cell.
     needs: [stryker-net]
+    if: ${{ always() && needs.stryker-net.result != 'skipped' }}
     permissions:
       contents: read
     steps:
@@ -297,9 +301,21 @@ jobs:
 
       - name: Retrieve the native evidence produced by the Stryker.NET job
         uses: actions/download-artifact@v4
+        continue-on-error: true
         with:
           name: natives-stryker-windows-latest
           path: native-evidence
+
+      - name: Fail visibly if no native evidence is available
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ ! -d native-evidence ] || [ -z "$(find native-evidence -name 'mutation-report.json' -print -quit 2>/dev/null)" ]; then
+            echo "No native Stryker.NET report was produced; independent consumption cannot be demonstrated." >&2
+            find native-evidence -maxdepth 2 2>/dev/null >&2 || true
+            exit 1
+          fi
+          echo "native evidence retrieved"
 
       - name: Build the distributable package
         run: |
