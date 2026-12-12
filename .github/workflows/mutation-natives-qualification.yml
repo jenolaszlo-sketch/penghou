@@ -213,10 +213,10 @@ jobs:
         working-directory: eng/mutation-harness/NativeQualification/fixtures/rust
         run: |
           set -euo pipefail
-          report=$(find . -name 'mutation-report.json' -not -path '*/target/*' | head -1)
+          report=$(find . -name 'mutants.json' -o -name 'mutation-report.json' | head -1)
           if [ -z "$report" ]; then
             echo "Native report not found. Contents:" >&2
-            find . -maxdepth 3 -not -path '*/target/*' >&2
+            find . -maxdepth 4 -type f >&2
             exit 1
           fi
           echo "NATIVE_REPORT=$report"
@@ -227,8 +227,7 @@ jobs:
         with:
           name: natives-cargo-mutants
           path: |
-            eng/mutation-harness/NativeQualification/fixtures/rust/mutants.out/**
-            eng/mutation-harness/NativeQualification/fixtures/rust/mutant-report.json
             eng/mutation-harness/NativeQualification/fixtures/rust/native-report-sha256.txt
+            eng/mutation-harness/NativeQualification/fixtures/rust/target/mutants/**
           retention-days: 30
           if-no-files-found: error

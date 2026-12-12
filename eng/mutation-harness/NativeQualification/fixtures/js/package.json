@@ -11,6 +11,6 @@
     "@stryker-mutator/core": "7.1.0",
     "@stryker-mutator/vitest-runner": "7.1.0",
     "@stryker-mutator/json-reporter": "7.1.0",
-    "@stryker-mutator/clear-text-reporter": "7.1.0"
+    "@stryker-mutator/progress-reporter": "7.1.0"
   }
 }
