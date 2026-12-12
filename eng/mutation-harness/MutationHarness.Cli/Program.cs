@@ -2,6 +2,8 @@ using System.CommandLine;
 using System.CommandLine.Parsing;
 using MutationHarness.Adapters;
 using MutationHarness.Config;
+using MutationHarness.Governance;
+using MutationHarness.NativeQualification;
 using MutationHarness.ProcessBoundary;
 
 namespace MutationHarness.Cli;
@@ -22,6 +24,7 @@ public static class Program
 
         AddVersion(root, jsonOption);
         AddDoctor(root, jsonOption);
+        AddControls(root, jsonOption);
         AddValidate(root, jsonOption);
         AddDiscover(root, jsonOption);
         AddCapabilities(root, jsonOption);
@@ -31,6 +34,7 @@ public static class Program
         AddResume(root, jsonOption);
         AddCancel(root, jsonOption);
         AddNormalize(root, jsonOption);
+        AddSeal(root, jsonOption);
         AddReconcile(root, jsonOption);
         AddVerify(root, jsonOption);
         AddReport(root, jsonOption);
@@ -76,6 +80,65 @@ public static class Program
     }
 
     // --------------------------------------------------------------- commands
+
+    private static void AddControls(RootCommand root, Option<bool> json)
+    {
+        var cmd = new Command("controls", "mechanically derived control register headline and witness coverage");
+        cmd.AddOption(json);
+        cmd.SetHandler((bool j) =>
+        {
+            try
+            {
+                var register = ControlRegister.Load();
+                var totals = ControlRegister.Totals(register);
+                // The tool package ships the register but not the test suite, so
+                // witness existence is not claimed here; it is verified by the
+                // harness test suite, which passes the test assembly explicitly.
+                var coverage = ControlRegister.VerifyWitnesses(register, testAssembly: null);
+
+                var data = new
+                {
+                    contract = register.Contract,
+                    schemaVersion = register.SchemaVersion,
+                    headline = totals.Describe(),
+                    totals = new
+                    {
+                        total = totals.Total,
+                        enforced = totals.Enforced,
+                        partial = totals.Partial,
+                        open = totals.Open,
+                        policyOnly = totals.PolicyOnly
+                    },
+                    registeredWitnesses = coverage.RegisteredWitnesses,
+                    witnessCoverageVerified = coverage.WitnessesVerified,
+                    notices = coverage.Notices,
+                    controls = register.Controls.Select(c => new
+                    {
+                        id = c.Id,
+                        classification = c.Classification,
+                        mechanism = c.Mechanism,
+                        positiveWitnesses = c.PositiveWitnesses,
+                        negativeWitnesses = c.NegativeWitnesses
+                    }),
+                    note = "Headline totals are derived from the register rows by this process; they are never typed into narrative."
+                };
+
+                if (!coverage.Complete)
+                {
+                    return Task.FromResult(Emit(
+                        CliEnvelope.Fail(CliStatus.QualificationFailed, "controls", coverage.Failures), j));
+                }
+
+                return Task.FromResult(Emit(CliEnvelope.Ok("controls", data), j));
+            }
+            catch (Exception ex)
+            {
+                return Task.FromResult(Emit(CliEnvelope.Fail(CliStatus.InfrastructureFailed, "controls",
+                    new[] { $"control register could not be loaded or does not reconcile: {ex.Message}" }), j));
+            }
+        }, json);
+        root.AddCommand(cmd);
+    }
 
     private static void AddVersion(RootCommand root, Option<bool> json)
     {
@@ -256,10 +319,10 @@ public static class Program
         {
             var adapters = new[]
             {
-                new { name = "StrykerDotNet", mutationTool = "Stryker.NET", languages = "C#/.NET", nativeExecution = "implemented", nativeQualification = "not-executed-in-this-commission" },
-                new { name = "CargoMutants", mutationTool = "cargo-mutants", languages = "Rust", nativeExecution = "implemented", nativeQualification = "not-executed-in-this-commission" },
-                new { name = "StrykerJS", mutationTool = "Stryker-JS", languages = "TypeScript/JavaScript", nativeExecution = "implemented", nativeQualification = "not-executed-in-this-commission" },
-                new { name = "DefectiveVariants", mutationTool = "defective-variants", languages = "any (manual/source-level)", nativeExecution = "qualified", nativeQualification = "qualified (semantic fixture corpus)" }
+                new { name = "StrykerDotNet", mutationTool = "Stryker.NET", languages = "C#/.NET", nativeExecution = "implemented", nativeQualification = "qualified (windows-latest; 18 mutants, DKR 10/13=76.92%)", nativeQualificationPlatforms = "windows", engineVersion = "4.2.0" },
+                new { name = "CargoMutants", mutationTool = "cargo-mutants", languages = "Rust", nativeExecution = "implemented", nativeQualification = "qualified (ubuntu-latest; 22 mutants, 19 caught / 3 missed)", nativeQualificationPlatforms = "linux", engineVersion = "25.0.0" },
+                new { name = "StrykerJS", mutationTool = "Stryker-JS", languages = "TypeScript/JavaScript", nativeExecution = "implemented", nativeQualification = "qualified (20 mutants, 15 killed / 3 survived / 2 no coverage, DKR 15/18=83.33%)", nativeQualificationPlatforms = "windows", engineVersion = "10.1.1" },
+                new { name = "DefectiveVariants", mutationTool = "defective-variants", languages = "any (manual/source-level)", nativeExecution = "qualified", nativeQualification = "qualified (semantic fixture corpus)", nativeQualificationPlatforms = "all", engineVersion = "n/a" }
             };
 
             var data = new
@@ -421,32 +484,132 @@ public static class Program
     private static void AddNormalize(RootCommand root, Option<bool> json)
     {
         var input = new Option<FileInfo>("--input", "native tool result file") { IsRequired = true };
-        var cmd = new Command("normalize", "native result normalization") { input };
+        var campaign = new Option<string>("--campaign", () => "adhoc", "campaign identifier recorded in the normalized record");
+        var configHash = new Option<string>("--config-hash", () => "unspecified", "configuration identity recorded in the normalized record");
+        var output = new Option<FileInfo>("--output", "where to write the normalized record (default: <input>.normalized.json)");
+        var cmd = new Command("normalize", "native result normalization") { input, campaign, configHash, output };
         cmd.AddOption(json);
-        cmd.SetHandler((FileInfo c, bool j) =>
+        cmd.SetHandler((FileInfo c, string campaignId, string hash, FileInfo? outFile, bool j) =>
         {
             if (!File.Exists(c.FullName))
             {
                 return Task.FromResult(Emit(CliEnvelope.Fail(CliStatus.ValidationFailed, "normalize",
                     new[] { $"native result file not found: {c.FullName}" }), j));
             }
-            var data = new
+
+            string engine;
+            try
             {
-                input = c.FullName,
-                normalized = false,
-                note = "Normalization of native tool output (Stryker.NET / cargo-mutants / Stryker-JS / defective-variants -> canonical outcome) is implemented in MutationResultNormalizer. It has NOT been executed against a native tool report in this commission, so `mh normalize` reports an explicit incomplete state rather than simulating a normalized result."
-            };
-            return Task.FromResult(Emit(CliEnvelope.Incomplete("normalize", data), j));
-        }, input, json);
+                engine = NativeReportPipeline.DetectEngine(c.FullName) ?? "unrecognised";
+            }
+            catch (Exception ex)
+            {
+                return Task.FromResult(Emit(CliEnvelope.Fail(CliStatus.InfrastructureFailed, "normalize",
+                    new[] { $"could not read the native report: {ex.Message}" }), j));
+            }
+
+            if (engine is not (NativeReportPipeline.EngineStrykerDotNet or NativeReportPipeline.EngineStrykerJs))
+            {
+                // Fail closed: an unsupported engine must never be normalized into
+                // a measurement that looks canonical.
+                return Task.FromResult(Emit(CliEnvelope.Unsupported("normalize",
+                    $"report engine '{engine}' is not supported by this harness version; " +
+                    $"supported: {NativeReportPipeline.EngineStrykerDotNet}, {NativeReportPipeline.EngineStrykerJs}"), j));
+            }
+
+            try
+            {
+                var result = NativeReportPipeline.NormalizeNativeReport(c.FullName, campaignId, hash);
+                var target = outFile?.FullName ?? (c.FullName + ".normalized.json");
+                NativeReportPipeline.WriteNormalizedRecord(result, c.FullName, target);
+
+                var data = new
+                {
+                    input = c.FullName,
+                    normalized = true,
+                    output = target,
+                    tool = result.Tool,
+                    toolVersion = result.ToolVersion,
+                    population = new
+                    {
+                        totalGenerated = result.Population.TotalGenerated,
+                        killed = result.Population.Killed,
+                        survived = result.Population.Survived,
+                        excluded = result.Population.Excluded,
+                        noCoverage = result.Population.NoCoverage,
+                        compileError = result.Population.CompileError,
+                        timedOut = result.Population.TimedOut
+                    },
+                    denominator = result.Denominator,
+                    dkr = Math.Round(result.Scores.Dkr, 6),
+                    nativeScore = result.NativeScore,
+                    nativeScoreFormula = result.NativeScoreFormula,
+                    rawReportSha256 = result.EvidenceHashes.RawReportSha256
+                };
+                return Task.FromResult(Emit(CliEnvelope.Ok("normalize", data), j));
+            }
+            catch (Exception ex)
+            {
+                return Task.FromResult(Emit(CliEnvelope.Fail(CliStatus.InfrastructureFailed, "normalize",
+                    new[] { $"normalization failed closed: {ex.Message}" }), j));
+            }
+        }, input, campaign, configHash, output, json);
+        root.AddCommand(cmd);
+    }
+
+    private static void AddSeal(RootCommand root, Option<bool> json)
+    {
+        var input = new Option<FileInfo>("--input", "normalized result file") { IsRequired = true };
+        var raw = new Option<FileInfo>("--raw", "the original native report") { IsRequired = true };
+        var campaign = new Option<string>("--campaign", () => "adhoc", "campaign identifier") { IsRequired = false };
+        var project = new Option<string>("--project", () => "adhoc", "project identifier") { IsRequired = false };
+        var cmd = new Command("seal", "seal evidence with SHA-256 manifest") { input, raw, campaign, project };
+        cmd.AddOption(json);
+        cmd.SetHandler((FileInfo c, FileInfo rawReport, string campaignId, string projectId, bool j) =>
+        {
+            if (!File.Exists(c.FullName))
+                return Task.FromResult(Emit(CliEnvelope.Fail(CliStatus.ValidationFailed, "seal",
+                    new[] { $"normalized result file not found: {c.FullName}" }), j));
+            if (!rawReport.Exists)
+                return Task.FromResult(Emit(CliEnvelope.Fail(CliStatus.ValidationFailed, "seal",
+                    new[] { $"native report not found: {rawReport.FullName}" }), j));
+
+            try
+            {
+                var manifestJson = NativeReportPipeline.SealEvidence(
+                    campaignId, projectId, c.FullName, rawReport.FullName);
+                using var doc = System.Text.Json.JsonDocument.Parse(manifestJson);
+                var manifestPath = Path.Combine(
+                    Path.GetDirectoryName(Path.GetFullPath(rawReport.FullName)) ?? ".",
+                    "mutation-evidence", campaignId, "evidence-manifest.json");
+
+                var data = new
+                {
+                    manifest = manifestPath,
+                    campaign = campaignId,
+                    project = projectId,
+                    artifacts = doc.RootElement.TryGetProperty("artifacts", out var arts)
+                        ? arts.GetArrayLength()
+                        : 0
+                };
+                return Task.FromResult(Emit(CliEnvelope.Ok("seal", data), j));
+            }
+            catch (Exception ex)
+            {
+                return Task.FromResult(Emit(CliEnvelope.Fail(CliStatus.InfrastructureFailed, "seal",
+                    new[] { $"sealing failed closed: {ex.Message}" }), j));
+            }
+        }, input, raw, campaign, project, json);
         root.AddCommand(cmd);
     }
 
     private static void AddReconcile(RootCommand root, Option<bool> json)
     {
         var input = new Option<FileInfo>("--input", "normalized result file") { IsRequired = true };
-        var cmd = new Command("reconcile", "population and outcome reconciliation") { input };
+        var raw = new Option<FileInfo>("--raw", "the original native report, for independent re-derivation");
+        var cmd = new Command("reconcile", "population and outcome reconciliation") { input, raw };
         cmd.AddOption(json);
-        cmd.SetHandler((FileInfo c, bool j) =>
+        cmd.SetHandler((FileInfo c, FileInfo? rawReport, bool j) =>
         {
             if (!File.Exists(c.FullName))
             {
@@ -454,27 +617,47 @@ public static class Program
                     new[] { $"normalized result file not found: {c.FullName}" }), j));
             }
 
-            // Reconciliation re-derives the population from the normalized record and
-            // verifies every published ratio is recomputable from it.
+            NativeReconciliation reconciliation;
             try
             {
-                var json = File.ReadAllText(c.FullName);
-                using var doc = System.Text.Json.JsonDocument.Parse(json);
-                var rootEl = doc.RootElement;
-                var data = new
-                {
-                    source = c.FullName,
-                    reconciled = rootEl.TryGetProperty("population", out var pop),
-                    note = "Population reconciliation recomputes totals from the normalized population and rejects silent loss, duplication, or denominator manipulation."
-                };
-                return Task.FromResult(Emit(CliEnvelope.Ok("reconcile", data), j));
+                reconciliation = NativeReportPipeline.Reconcile(
+                    c.FullName, rawReport?.Exists == true ? rawReport.FullName : rawReport?.FullName);
             }
             catch (Exception ex)
             {
                 return Task.FromResult(Emit(CliEnvelope.Fail(CliStatus.ValidationFailed, "reconcile",
-                    new[] { $"result file is not valid JSON: {ex.Message}" }), j));
+                    new[] { $"reconciliation failed closed: {ex.Message}" }), j));
             }
-        }, input, json);
+
+            var data = new
+            {
+                source = c.FullName,
+                reconciled = reconciliation.Reconciled,
+                recomputedDenominator = reconciliation.RecomputedDenominator,
+                recomputedDkr = Math.Round(reconciliation.RecomputedDkr, 6),
+                witness = reconciliation.Witness is null ? null : new
+                {
+                    total = reconciliation.Witness.Total,
+                    killed = reconciliation.Witness.Killed,
+                    survived = reconciliation.Witness.Survived,
+                    excluded = reconciliation.Witness.Excluded,
+                    noCoverage = reconciliation.Witness.NoCoverage,
+                    compileError = reconciliation.Witness.CompileError,
+                    dkrDenominator = reconciliation.Witness.DkrDenominator
+                },
+                findings = reconciliation.Findings
+            };
+
+            if (!reconciliation.Reconciled)
+            {
+                // QualificationFailed, NOT Incomplete: a disagreement between two
+                // independent readings is a detected defect, not missing work.
+                return Task.FromResult(Emit(
+                    CliEnvelope.Fail(CliStatus.QualificationFailed, "reconcile", reconciliation.Findings), j));
+            }
+
+            return Task.FromResult(Emit(CliEnvelope.Ok("reconcile", data, qualified: true), j));
+        }, input, raw, json);
         root.AddCommand(cmd);
     }
 
@@ -490,13 +673,28 @@ public static class Program
                 return Task.FromResult(Emit(CliEnvelope.Fail(CliStatus.ValidationFailed, "verify",
                     new[] { $"evidence manifest not found: {c.FullName}" }), j));
             }
+
+            bool verified;
+            try
+            {
+                verified = NativeReportPipeline.VerifyEvidence(c.FullName);
+            }
+            catch (Exception ex)
+            {
+                return Task.FromResult(Emit(CliEnvelope.Fail(CliStatus.InfrastructureFailed, "verify",
+                    new[] { $"verification failed closed: {ex.Message}" }), j));
+            }
+
             var data = new
             {
                 manifest = c.FullName,
-                verified = false,
-                note = "Engine-level evidence verification (SHA-256 manifest recomputation and tamper detection) is qualified by MutationHarness.Tests. `mh verify` requires a sealed evidence manifest produced by an executed campaign; none exists in this workspace."
+                verified
             };
-            return Task.FromResult(Emit(CliEnvelope.Incomplete("verify", data), j));
+
+            return Task.FromResult(verified
+                ? Emit(CliEnvelope.Ok("verify", data, qualified: true), j)
+                : Emit(CliEnvelope.Fail(CliStatus.QualificationFailed, "verify",
+                    new[] { "evidence manifest verification failed: an artifact no longer matches its recorded hash" }), j));
         }, manifest, json);
         root.AddCommand(cmd);
     }

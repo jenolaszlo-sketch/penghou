@@ -1,0 +1,18 @@
+# Native-qualification fixture engine artifacts — never committed.
+# Only the fixture sources, configs and pinned tool manifests are version
+# controlled; everything a native engine writes during a campaign is derived.
+
+# StrykerJS (npm)
+NativeQualification/fixtures/js/node_modules/
+NativeQualification/fixtures/js/reports/
+NativeQualification/fixtures/js/npm-debug.log*
+NativeQualification/fixtures/js/engine-version.txt
+
+# cargo-mutants
+NativeQualification/fixtures/rust/target/
+NativeQualification/fixtures/rust/mutants.out/
+
+# Stryker.NET
+NativeQualification/fixtures/dotnet/StrykerOutput/
+NativeQualification/fixtures/dotnet/**/bin/
+NativeQualification/fixtures/dotnet/**/obj/

@@ -1,21 +1,19 @@
 {
-    "$schema":  "https://stryker-mutator.io/schema/stryker-schema.json",
-    "mutate":  [
-                   "src/**/*.js",
-                   "!src/**/*.test.js"
-               ],
-    "testRunner":  "vitest",
-    "testRunnerCommand":  "vitest run",
-    "reporters":  [
-                      "json",
-                      "progress"
-                  ],
-    "concurrency":  2,
-    "timeoutMS":  30000,
-    "logLevel":  "info",
-    "plugins":  [
-                    "@stryker-mutator/vitest-runner",
-                    "@stryker-mutator/json-reporter",
-                    "@stryker-mutator/progress-reporter"
-                ]
+  "$schema": "https://stryker-mutator.io/schema/stryker-schema.json",
+  "mutate": [
+    "src/**/*.js",
+    "!src/**/*.test.js"
+  ],
+  "testRunner": "vitest",
+  "testRunnerCommand": "vitest run",
+  "reporters": [
+    "json",
+    "progress"
+  ],
+  "concurrency": 2,
+  "timeoutMS": 30000,
+  "logLevel": "info",
+  "plugins": [
+    "@stryker-mutator/vitest-runner"
+  ]
 }

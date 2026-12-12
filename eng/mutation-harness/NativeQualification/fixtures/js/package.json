@@ -7,10 +7,8 @@
     "test": "vitest run"
   },
   "devDependencies": {
-    "vitest": "1.6.0",
-    "@stryker-mutator/core": "7.1.0",
-    "@stryker-mutator/vitest-runner": "7.1.0",
-    "@stryker-mutator/json-reporter": "7.1.0",
-    "@stryker-mutator/progress-reporter": "7.1.0"
+    "vitest": "3.2.4",
+    "@stryker-mutator/core": "10.1.1",
+    "@stryker-mutator/vitest-runner": "10.1.1"
   }
 }

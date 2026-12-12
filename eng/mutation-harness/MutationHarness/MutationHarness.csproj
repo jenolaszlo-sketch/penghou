@@ -19,6 +19,14 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!--
+      The control register ships inside the package: a consumer must be able to
+      verify the harness's own control arithmetic from the artifact alone.
+    -->
+    <EmbeddedResource Include="..\Governance\control-register.json" LogicalName="control-register.json" />
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
     <PackageReference Include="System.CommandLine" Version="2.0.0-beta4.22272.1" />
     <PackageReference Include="Microsoft.Extensions.Hosting" Version="8.0.0" />

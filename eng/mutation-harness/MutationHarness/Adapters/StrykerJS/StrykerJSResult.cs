@@ -1,4 +1,5 @@
 using System.Text.Json;
+using MutationHarness.NativeQualification;
 
 namespace MutationHarness.Adapters.StrykerJS;
 
@@ -53,66 +54,42 @@ public sealed class StrykerJSResult : MutationResult
     public double MutationScore { get; set; }
 
     /// <summary>
-    /// Parses Stryker-JS JSON report into result object.
+    /// Parses StrykerJS JSON report into result object.
+    ///
+    /// Same population integrity rule as Stryker.NET: the genuine StrykerJS
+    /// 10.x report is the standard mutation-testing report schema
+    /// (files -> mutants[] with a per-mutant status) and carries NO summary
+    /// counts, so the population is derived from the per-mutant records. A
+    /// summary-only reader would silently normalize a real 20-mutant campaign
+    /// to a zero population. Cross-checking and fail-closed behaviour are
+    /// shared with the Stryker.NET parser.
     /// </summary>
     public static StrykerJSResult FromJsonReport(JsonElement json, string toolVersion)
     {
+        var derived = MutationReportPopulation.Derive(json);
+
         var result = new StrykerJSResult
         {
-            Tool = "Stryker-JS",
+            Tool = "StrykerJS",
             ToolVersion = toolVersion
         };
 
-        try
-        {
-            // Stryker-JS JSON structure
-            if (json.TryGetProperty("mutationScore", out var scoreProp))
-                result.MutationScore = scoreProp.GetDouble();
+        result.TotalMutants = derived.TotalGenerated;
+        result.Killed = derived.Killed;
+        result.Survived = derived.Survived;
+        result.TimedOut = derived.TimedOut;
+        result.NoCoverage = derived.NoCoverage;
+        result.CompileError = derived.CompileError;
+        result.RuntimeError = derived.RuntimeError;
+        result.Ignored = derived.Excluded;
 
-            // Stryker-JS may have results in different structures
-            if (json.TryGetProperty("results", out var resultsProp) && resultsProp.ValueKind == JsonValueKind.Object)
-            {
-                if (resultsProp.TryGetProperty("totalMutants", out var totalProp))
-                    result.TotalMutants = totalProp.GetInt32();
-                if (resultsProp.TryGetProperty("killed", out var killedProp))
-                    result.Killed = killedProp.GetInt32();
-                if (resultsProp.TryGetProperty("survived", out var survivedProp))
-                    result.Survived = survivedProp.GetInt32();
-                if (resultsProp.TryGetProperty("timedOut", out var timedOutProp))
-                    result.TimedOut = timedOutProp.GetInt32();
-                if (resultsProp.TryGetProperty("noCoverage", out var noCoverageProp))
-                    result.NoCoverage = noCoverageProp.GetInt32();
-                if (resultsProp.TryGetProperty("compileError", out var compileErrorProp))
-                    result.CompileError = compileErrorProp.GetInt32();
-                if (resultsProp.TryGetProperty("runtimeError", out var runtimeErrorProp))
-                    result.RuntimeError = runtimeErrorProp.GetInt32();
-                if (resultsProp.TryGetProperty("ignored", out var ignoredProp))
-                    result.Ignored = ignoredProp.GetInt32();
-            }
-            else
-            {
-                // Fallback to top-level properties
-                if (json.TryGetProperty("totalMutants", out var totalProp))
-                    result.TotalMutants = totalProp.GetInt32();
-                if (json.TryGetProperty("killed", out var killedProp))
-                    result.Killed = killedProp.GetInt32();
-                if (json.TryGetProperty("survived", out var survivedProp))
-                    result.Survived = survivedProp.GetInt32();
-                if (json.TryGetProperty("timedOut", out var timedOutProp))
-                    result.TimedOut = timedOutProp.GetInt32();
-                if (json.TryGetProperty("noCoverage", out var noCoverageProp))
-                    result.NoCoverage = noCoverageProp.GetInt32();
-                if (json.TryGetProperty("compileError", out var compileErrorProp))
-                    result.CompileError = compileErrorProp.GetInt32();
-                if (json.TryGetProperty("runtimeError", out var runtimeErrorProp))
-                    result.RuntimeError = runtimeErrorProp.GetInt32();
-                if (json.TryGetProperty("ignored", out var ignoredProp))
-                    result.Ignored = ignoredProp.GetInt32();
-            }
-        }
-        catch (Exception ex)
+        // StrykerJS reports the mutation score as Killed / TotalMutants.
+        result.MutationScore = Math.Round(100.0 * derived.Killed / derived.TotalGenerated, 2);
+
+        if (string.IsNullOrWhiteSpace(toolVersion) || toolVersion == "unknown")
         {
-            result.RawError = $"Failed to parse Stryker-JS JSON: {ex.Message}";
+            result.RawError =
+                "StrykerJS version was not independently measured; the tool identity is unresolved";
         }
 
         return result;
