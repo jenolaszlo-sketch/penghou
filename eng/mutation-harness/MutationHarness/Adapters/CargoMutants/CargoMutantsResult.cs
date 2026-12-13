@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System;
 
 namespace MutationHarness.Adapters.CargoMutants;
 
@@ -55,47 +56,112 @@ public sealed class CargoMutantsResult : MutationResult
     /// <summary>
     /// Parses cargo-mutants JSON report into result object.
     /// </summary>
+    /// <summary>
+    /// Parses a cargo-mutants outcomes.json report into a result object.
+    ///
+    /// Population integrity rule (NATIVE-QUALIFICATION-01, same as the Stryker
+    /// parsers): the population is DERIVED FROM THE PER-MUTANT OUTCOMES, not from
+    /// root summary keys. A previous revision read root `killed`/`survived`,
+    /// which do not exist in a genuine cargo-mutants report (it reports
+    /// `caught`/`missed`), so a real 22-mutant campaign normalized to a zero
+    /// population. Unmapped summaries fail closed rather than being absorbed.
+    ///
+    /// cargo-mutants has no coverage concept, so NoCoverage is always 0 and is
+    /// never inferred; an unviable mutant maps to BuildFailure, and a test error
+    /// maps to TestError.
+    /// </summary>
     public static CargoMutantsResult FromJsonReport(JsonElement json, string toolVersion)
     {
+        if (json.ValueKind != JsonValueKind.Object ||
+            !json.TryGetProperty("outcomes", out var outcomesEl) ||
+            outcomesEl.ValueKind != JsonValueKind.Array)
+        {
+            throw new InvalidOperationException(
+                "cargo-mutants report has no 'outcomes' array; a population cannot be derived from it");
+        }
+
         var result = new CargoMutantsResult
         {
             Tool = "cargo-mutants",
             ToolVersion = toolVersion
         };
 
-        try
+        foreach (var outcome in outcomesEl.EnumerateArray())
         {
-            // cargo-mutants JSON structure
-            if (json.TryGetProperty("mutation_score", out var scoreProp))
-                result.MutationScore = scoreProp.GetDouble() * 100; // Convert to percentage
+            if (outcome.ValueKind != JsonValueKind.Object)
+                throw new InvalidOperationException("cargo-mutants outcomes contains a non-object entry");
 
-            if (json.TryGetProperty("total_mutants", out var totalProp))
-                result.TotalMutants = totalProp.GetInt32();
+            if (!outcome.TryGetProperty("summary", out var summaryEl) ||
+                summaryEl.ValueKind != JsonValueKind.String)
+            {
+                throw new InvalidOperationException(
+                    "cargo-mutants outcome has no string summary; an outcome without a status cannot be classified");
+            }
 
-            if (json.TryGetProperty("killed", out var killedProp))
-                result.Killed = killedProp.GetInt32();
+            var summary = summaryEl.GetString() ?? string.Empty;
 
-            if (json.TryGetProperty("survived", out var survivedProp))
-                result.Survived = survivedProp.GetInt32();
+            // The unmutated control run is identified structurally, not by its
+            // summary text: cargo-mutants emits scenario:"Baseline" WITH
+            // summary:"Success".
+            var isMutantResult = outcome.TryGetProperty("scenario", out var scenario) &&
+                                 scenario.ValueKind == JsonValueKind.Object &&
+                                 scenario.TryGetProperty("Mutant", out _);
 
-            if (json.TryGetProperty("timeout", out var timeoutProp))
-                result.Timeout = timeoutProp.GetInt32();
+            if (!isMutantResult)
+            {
+                if (scenario.ValueKind == JsonValueKind.String &&
+                    (summary == "Success" || summary == "Baseline"))
+                {
+                    continue;
+                }
 
-            if (json.TryGetProperty("no_coverage", out var noCoverageProp))
-                result.NoCoverage = noCoverageProp.GetInt32();
+                throw new InvalidOperationException(
+                    $"cargo-mutants outcome is neither a mutant result nor the control run " +
+                    $"(summary '{summary}')");
+            }
 
-            if (json.TryGetProperty("build_failure", out var buildFailureProp))
-                result.BuildFailure = buildFailureProp.GetInt32();
+            switch (summary)
+            {
+                case "CaughtMutant": result.Killed++; break;
+                case "MissedMutant": result.Survived++; break;
+                case "Timeout": result.Timeout++; break;
+                case "Unviable": result.BuildFailure++; break;
+                default:
+                    throw new InvalidOperationException(
+                        $"unrecognized cargo-mutants outcome summary '{summary}'; " +
+                        "unsupported classifications must fail closed");
+            }
 
-            if (json.TryGetProperty("test_error", out var testErrorProp))
-                result.TestError = testErrorProp.GetInt32();
-
-            if (json.TryGetProperty("skipped", out var skippedProp))
-                result.Skipped = skippedProp.GetInt32();
+            result.TotalMutants++;
         }
-        catch (Exception ex)
+
+        if (result.TotalMutants == 0)
         {
-            result.RawError = $"Failed to parse cargo-mutants JSON: {ex.Message}";
+            throw new InvalidOperationException(
+                "cargo-mutants report contains no mutant outcomes; an empty population cannot be reported");
+        }
+
+        result.MutationScore = Math.Round(100.0 * result.Killed / result.TotalMutants, 2);
+
+        // Cross-check against the engine's own reported totals.
+        foreach (var (key, derived) in new[]
+                 {
+                     ("total_mutants", result.TotalMutants),
+                     ("caught", result.Killed),
+                     ("missed", result.Survived),
+                     ("timeout", result.Timeout),
+                     ("unviable", result.BuildFailure),
+                 })
+        {
+            if (json.TryGetProperty(key, out var reported) &&
+                reported.ValueKind == JsonValueKind.Number &&
+                reported.TryGetInt32(out var value) &&
+                value != derived)
+            {
+                result.RawError = $"cargo-mutants report summary '{key}'={value} disagrees with the " +
+                                  $"per-outcome count={derived}";
+                break;
+            }
         }
 
         return result;

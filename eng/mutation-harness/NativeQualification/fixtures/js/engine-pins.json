@@ -1,0 +1,58 @@
+{
+  "//": "Engine and runtime pin register for the native qualification matrix. Every qualification cell names its versions from this register, and the reusable workflow consumes the same values. A version change requires the documented upgrade process (D-MD010), including report-schema qualification and regression evidence.",
+  "schemaVersion": "1.0.0",
+  "engines": {
+    "stryker-dotnet": {
+      "packageId": "dotnet-stryker",
+      "version": "4.2.0",
+      "pinSource": "NativeQualification/fixtures/dotnet/.config/dotnet-tools.json (version controlled)",
+      "reportArtifacts": [ "mutation-report.json" ],
+      "supportedPlatforms": [ "windows-latest" ],
+      "restrictedPlatforms": {
+        "ubuntu-latest": "bounded investigation; see D-MD007. Failure is inside the engine's own InputFileResolver, not the harness."
+      }
+    },
+    "stryker-js": {
+      "package": "@stryker-mutator/core",
+      "runner": "@stryker-mutator/vitest-runner",
+      "testFramework": "vitest",
+      "versions": {
+        "@stryker-mutator/core": "10.1.1",
+        "@stryker-mutator/vitest-runner": "10.1.1",
+        "vitest": "3.2.4"
+      },
+      "nodeRuntime": ">= 22.0.0 (workflow pins 24)",
+      "pinSource": "NativeQualification/fixtures/js/package.json + package-lock.json (lockfileVersion 3, npm ci)",
+      "reportArtifacts": [ "reports/mutation/mutation.json" ],
+      "supportedPlatforms": [ "windows-latest", "ubuntu-latest" ]
+    },
+    "cargo-mutants": {
+      "package": "cargo-mutants",
+      "version": "25.0.0",
+      "rustToolchain": "stable (rustup minimal)",
+      "pinSource": "cargo install cargo-mutants --locked --version 25.0.0 in the qualification workflow",
+      "reportArtifacts": [ "mutants.out/outcomes.json", "mutants.out/mutants.json" ],
+      "supportedPlatforms": [ "ubuntu-latest" ],
+      "restrictedPlatforms": {
+        "windows-latest": "required qualification attempt in this commission; see D-MD008"
+      }
+    }
+  },
+  "runtimes": {
+    "dotnet": "8.0.x (actions/setup-dotnet@v4)",
+    "node": "24 (actions/setup-node@v4)",
+    "rust": "stable minimal (rustup)"
+  },
+  "harness": {
+    "packageId": "Penghou.MutationHarness.Tool",
+    "candidateVersion": "0.1.0-preview.5",
+    "targetFramework": "net8.0"
+  },
+  "actions": {
+    "checkout": "actions/checkout@v4",
+    "setup-dotnet": "actions/setup-dotnet@v4",
+    "setup-node": "actions/setup-node@v4",
+    "upload-artifact": "actions/upload-artifact@v4",
+    "download-artifact": "actions/download-artifact@v4"
+  }
+}

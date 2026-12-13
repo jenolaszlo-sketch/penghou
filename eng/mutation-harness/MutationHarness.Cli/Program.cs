@@ -4,6 +4,8 @@ using MutationHarness.Adapters;
 using MutationHarness.Config;
 using MutationHarness.Governance;
 using MutationHarness.NativeQualification;
+using NormalizedPopulation = MutationHarness.Normalizer.Population;
+using NormalizedScores = MutationHarness.Normalizer.CanonicalScores;
 using MutationHarness.ProcessBoundary;
 
 namespace MutationHarness.Cli;
@@ -25,6 +27,7 @@ public static class Program
         AddVersion(root, jsonOption);
         AddDoctor(root, jsonOption);
         AddControls(root, jsonOption);
+        AddPolicy(root, jsonOption);
         AddValidate(root, jsonOption);
         AddDiscover(root, jsonOption);
         AddCapabilities(root, jsonOption);
@@ -80,6 +83,127 @@ public static class Program
     }
 
     // --------------------------------------------------------------- commands
+
+    private static void AddPolicy(RootCommand root, Option<bool> json)
+    {
+        var input = new Option<FileInfo>("--input", "normalized result file") { IsRequired = true };
+        var minDkr = new Option<string>("--min-dkr", "minimum canonical Definitive Kill Rate in [0,1]; empty disables the gate");
+        var minStrict = new Option<string>("--min-strict-effectiveness", "minimum strict coverage-aware effectiveness in [0,1]; empty disables the gate");
+        var maxUnresolved = new Option<string>("--max-unresolved", "maximum unresolved (timeout/runtime-error) mutants; empty disables the gate");
+        var summary = new Option<FileInfo>("--summary", "write the machine-readable policy report to this path");
+        var cmd = new Command("policy", "evaluate a qualification policy against a normalized result") { input, minDkr, minStrict, maxUnresolved, summary };
+        cmd.AddOption(json);
+        cmd.SetHandler((FileInfo c, string? dkrPolicy, string? strictPolicy, string? unresolvedPolicy, FileInfo? summaryFile, bool j) =>
+        {
+            if (!File.Exists(c.FullName))
+                return Task.FromResult(Emit(CliEnvelope.Fail(CliStatus.ValidationFailed, "policy",
+                    new[] { $"normalized result file not found: {c.FullName}" }), j));
+
+            var record = NativeReportPipeline.ReadNormalizedRecord(c.FullName);
+            var population = record.Population ?? new NormalizedPopulation();
+            var scores = record.Scores ?? new NormalizedScores();
+
+            // Metrics are recomputed here, never taken from the record.
+            var denominator = population.Killed + population.Survived;
+            var computedDkr = denominator > 0 ? (double)population.Killed / denominator : 0.0;
+
+            // Strict metric: uncovered mutants are UNDETECTED, not removed.
+            var strictDenominator = population.Killed + population.Survived + population.NoCoverage;
+
+            var computedStrict = strictDenominator > 0
+                ? (double)population.Killed / strictDenominator
+                : 0.0;
+
+            var unresolvedCount = population.TimedOut + population.RuntimeError + population.Unknown;
+            var failures = new List<string>();
+
+            if (!string.IsNullOrWhiteSpace(dkrPolicy) && double.TryParse(dkrPolicy, out var minDkrValue))
+            {
+                if (denominator == 0)
+                    failures.Add("DKR gate cannot be evaluated: the population has no decided mutants (denominator 0)");
+                else if (computedDkr < minDkrValue)
+                    failures.Add($"DKR {computedDkr:F6} is below the required minimum {minDkrValue:F6}");
+            }
+            else if (!string.IsNullOrWhiteSpace(dkrPolicy))
+            {
+                failures.Add($"min-dkr '{dkrPolicy}' is not a number in [0,1]; an ambiguous policy must be rejected");
+            }
+
+            if (!string.IsNullOrWhiteSpace(strictPolicy) && double.TryParse(strictPolicy, out var minStrictValue))
+            {
+                if (strictDenominator == 0)
+                    failures.Add("strict-effectiveness gate cannot be evaluated: no covered-or-surviving mutants exist");
+                else if (computedStrict < minStrictValue)
+                    failures.Add($"strict effectiveness {computedStrict:F6} is below the required minimum {minStrictValue:F6}");
+            }
+            else if (!string.IsNullOrWhiteSpace(strictPolicy))
+            {
+                failures.Add($"min-strict-effectiveness '{strictPolicy}' is not a number in [0,1]");
+            }
+
+            if (!string.IsNullOrWhiteSpace(unresolvedPolicy) && int.TryParse(unresolvedPolicy, out var maxUnresolvedValue))
+            {
+                if (unresolvedCount > maxUnresolvedValue)
+                    failures.Add($"unresolved outcomes {unresolvedCount} exceed the permitted maximum {maxUnresolvedValue}");
+            }
+            else if (!string.IsNullOrWhiteSpace(unresolvedPolicy))
+            {
+                failures.Add($"max-unresolved '{unresolvedPolicy}' is not an integer");
+            }
+
+            var data = new
+            {
+                tool = record.Tool,
+                engineVersion = record.ToolVersion,
+                population = new
+                {
+                    total = population.TotalGenerated,
+                    killed = population.Killed,
+                    survived = population.Survived,
+                    noCoverage = population.NoCoverage,
+                    excluded = population.Excluded,
+                    compileError = population.CompileError,
+                    timedOut = population.TimedOut,
+                    runtimeError = population.RuntimeError,
+                    unknown = population.Unknown
+                },
+                metrics = new
+                {
+                    dkr = Math.Round(computedDkr, 6),
+                    dkrDenominator = denominator,
+                    strictEffectiveness = Math.Round(computedStrict, 6),
+                    strictDenominator,
+                    unresolved = unresolvedCount
+                },
+                policy = new
+                {
+                    minDkr = dkrPolicy,
+                    minStrictEffectiveness = strictPolicy,
+                    maxUnresolved = unresolvedPolicy
+                },
+                qualified = failures.Count == 0,
+                failures
+            };
+
+            if (summaryFile is not null)
+            {
+                File.WriteAllText(summaryFile.FullName,
+                    System.Text.Json.JsonSerializer.Serialize(data,
+                        new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
+            }
+
+            if (failures.Count > 0)
+            {
+                // QualificationFailed, never Incomplete: an unmet policy is a
+                // qualification result, not missing work.
+                return Task.FromResult(Emit(
+                    CliEnvelope.Fail(CliStatus.QualificationFailed, "policy", failures), j));
+            }
+
+            return Task.FromResult(Emit(CliEnvelope.Ok("policy", data, qualified: true), j));
+        }, input, minDkr, minStrict, maxUnresolved, summary, json);
+        root.AddCommand(cmd);
+    }
 
     private static void AddControls(RootCommand root, Option<bool> json)
     {
@@ -487,9 +611,10 @@ public static class Program
         var campaign = new Option<string>("--campaign", () => "adhoc", "campaign identifier recorded in the normalized record");
         var configHash = new Option<string>("--config-hash", () => "unspecified", "configuration identity recorded in the normalized record");
         var output = new Option<FileInfo>("--output", "where to write the normalized record (default: <input>.normalized.json)");
-        var cmd = new Command("normalize", "native result normalization") { input, campaign, configHash, output };
+        var populationFile = new Option<FileInfo>("--population", "the engine's population descriptors (cargo-mutants mutants.json) when the input is the outcomes report");
+        var cmd = new Command("normalize", "native result normalization") { input, campaign, configHash, output, populationFile };
         cmd.AddOption(json);
-        cmd.SetHandler((FileInfo c, string campaignId, string hash, FileInfo? outFile, bool j) =>
+        cmd.SetHandler((FileInfo c, string campaignId, string hash, FileInfo? outFile, FileInfo? pop, bool j) =>
         {
             if (!File.Exists(c.FullName))
             {
@@ -508,13 +633,23 @@ public static class Program
                     new[] { $"could not read the native report: {ex.Message}" }), j));
             }
 
-            if (engine is not (NativeReportPipeline.EngineStrykerDotNet or NativeReportPipeline.EngineStrykerJs))
+            if (engine is not (NativeReportPipeline.EngineStrykerDotNet or NativeReportPipeline.EngineStrykerJs or NativeReportPipeline.EngineCargoMutants))
             {
-                // Fail closed: an unsupported engine must never be normalized into
-                // a measurement that looks canonical.
                 return Task.FromResult(Emit(CliEnvelope.Unsupported("normalize",
                     $"report engine '{engine}' is not supported by this harness version; " +
-                    $"supported: {NativeReportPipeline.EngineStrykerDotNet}, {NativeReportPipeline.EngineStrykerJs}"), j));
+                    $"supported: {NativeReportPipeline.EngineStrykerDotNet}, {NativeReportPipeline.EngineStrykerJs}, " +
+                    NativeReportPipeline.EngineCargoMutants), j));
+            }
+
+            // cargo-mutants evidence is a PAIR: the outcomes report carries the
+            // results, mutants.json carries the population descriptors. The
+            // descriptors are only required for independent reconciliation, so a
+            // missing one is reported here rather than silently ignored.
+            if (engine == NativeReportPipeline.EngineCargoMutants && pop is { Exists: false })
+            {
+                return Task.FromResult(Emit(CliEnvelope.Fail(CliStatus.ValidationFailed, "normalize",
+                    new[] { $"cargo-mutants population descriptors not found: {pop.FullName}; " +
+                            "independent reconciliation requires mutants.json" }), j));
             }
 
             try
@@ -542,6 +677,11 @@ public static class Program
                     },
                     denominator = result.Denominator,
                     dkr = Math.Round(result.Scores.Dkr, 6),
+                    strictEffectiveness = Math.Round(
+                        result.Population.Killed + result.Population.Survived + result.Population.NoCoverage > 0
+                            ? (double)result.Population.Killed /
+                              (result.Population.Killed + result.Population.Survived + result.Population.NoCoverage)
+                            : 0.0, 6),
                     nativeScore = result.NativeScore,
                     nativeScoreFormula = result.NativeScoreFormula,
                     rawReportSha256 = result.EvidenceHashes.RawReportSha256
@@ -553,7 +693,7 @@ public static class Program
                 return Task.FromResult(Emit(CliEnvelope.Fail(CliStatus.InfrastructureFailed, "normalize",
                     new[] { $"normalization failed closed: {ex.Message}" }), j));
             }
-        }, input, campaign, configHash, output, json);
+        }, input, campaign, configHash, output, populationFile, json);
         root.AddCommand(cmd);
     }
 
@@ -607,9 +747,10 @@ public static class Program
     {
         var input = new Option<FileInfo>("--input", "normalized result file") { IsRequired = true };
         var raw = new Option<FileInfo>("--raw", "the original native report, for independent re-derivation");
-        var cmd = new Command("reconcile", "population and outcome reconciliation") { input, raw };
+        var mutants = new Option<FileInfo>("--mutants", "cargo-mutants population descriptors (mutants.json) when the raw report is outcomes.json");
+        var cmd = new Command("reconcile", "population and outcome reconciliation") { input, raw, mutants };
         cmd.AddOption(json);
-        cmd.SetHandler((FileInfo c, FileInfo? rawReport, bool j) =>
+        cmd.SetHandler((FileInfo c, FileInfo? rawReport, FileInfo? mutantsFile, bool j) =>
         {
             if (!File.Exists(c.FullName))
             {
@@ -620,8 +761,10 @@ public static class Program
             NativeReconciliation reconciliation;
             try
             {
-                reconciliation = NativeReportPipeline.Reconcile(
-                    c.FullName, rawReport?.Exists == true ? rawReport.FullName : rawReport?.FullName);
+                reconciliation = NativeReportPipeline.ReconcileEngine(
+                    c.FullName,
+                    rawReport?.Exists == true ? rawReport.FullName : rawReport?.FullName,
+                    mutantsFile?.Exists == true ? mutantsFile.FullName : null);
             }
             catch (Exception ex)
             {
@@ -657,7 +800,7 @@ public static class Program
             }
 
             return Task.FromResult(Emit(CliEnvelope.Ok("reconcile", data, qualified: true), j));
-        }, input, raw, json);
+        }, input, raw, mutants, json);
         root.AddCommand(cmd);
     }
 

@@ -106,6 +106,14 @@
       "mechanism": "ProcessBoundaryBridge processId correlation",
       "positiveWitnesses": [ "R01_NormalChild_AnswersFromSeparateProcess_WithMatchingIdentity", "R07_ChildReportsDifferentPid_DetectedAsIdentityMismatch" ],
       "negativeWitnesses": [ "R06_ChildNeverRuns_ClassifiedAsInfrastructure", "R09_ClosedStdout_IsInfrastructure_NotSurvival" ]
+    },
+    {
+      "id": "NC-14",
+      "title": "Every engine in the supported matrix is reconciled by a separately maintained independent witness",
+      "classification": "E",
+      "mechanism": "StrykerIndependentWitness (Stryker.NET, StrykerJS) and CargoMutantsIndependentWitness (cargo-mutants) are embedded in the shipped package, do not reuse the production normalizer, classification map or population aggregation, and are exercised through NativeReportPipeline.Reconcile/ReconcileEngine",
+      "positiveWitnesses": [ "P1_GenuinePair_PopulationIsIndependentlyDerived", "P3_GenuinePair_StrictMetricTreatsEveryUncaughtMutantAsUndetected" ],
+      "negativeWitnesses": [ "NC01_MissingMutantsArtifact_FailsClosed", "NC03_TruncatedReport_FailsClosed", "NC04_UnknownNativeStatus_FailsClosed", "NC05_DuplicateOutcomeForOneMutant_FailsClosed", "NC06_UnexpectedAdditionalMutantRecord_FailsClosed", "NC07_MissingMutantRecord_FailsClosed", "NC08_AlteredOutcomeClassification_FailsClosed", "NC09_AlteredReportedMetrics_FailsClosed", "NC10_UnsupportedReportSchema_FailsClosed", "NC11_DuplicateMutantDescriptor_FailsClosed", "NC12_EmptyPopulation_FailsClosed" ]
     }
   ],
   "witnessSuites": [

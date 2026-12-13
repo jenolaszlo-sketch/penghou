@@ -29,6 +29,7 @@ public static class NativeReportPipeline
     /// <summary>Engine identifiers this pipeline can read.</summary>
     public const string EngineStrykerDotNet = "stryker-dotnet";
     public const string EngineStrykerJs = "stryker-js";
+    public const string EngineCargoMutants = "cargo-mutants";
 
     private static readonly JsonSerializerOptions RecordOptions = new()
     {
@@ -53,11 +54,32 @@ public static class NativeReportPipeline
         using var doc = JsonDocument.Parse(File.ReadAllText(reportPath));
         var root = doc.RootElement;
 
+        // cargo-mutants evidence pair: mutants.json is an ARRAY of descriptors.
+        if (root.ValueKind == JsonValueKind.Array)
+        {
+            if (root.GetArrayLength() == 0) return null;
+            var first = root[0];
+            return first.ValueKind == JsonValueKind.Object &&
+                   first.TryGetProperty("file", out _) &&
+                   first.TryGetProperty("replacement", out _)
+                ? EngineCargoMutants
+                : null;
+        }
+
         if (root.ValueKind != JsonValueKind.Object)
             return null;
 
         if (!HasMutantTree(root))
+        {
+            // outcomes.json carries an outcomes array plus the engine's own summary counts.
+            if (root.TryGetProperty("outcomes", out var cargoOutcomes) &&
+                cargoOutcomes.ValueKind == JsonValueKind.Array)
+            {
+                return EngineCargoMutants;
+            }
+
             return null;
+        }
 
         var framework = root.TryGetProperty("framework", out var fw) &&
                         fw.ValueKind == JsonValueKind.Object &&
@@ -123,9 +145,102 @@ public static class NativeReportPipeline
         {
             EngineStrykerDotNet => NormalizeStrykerReport(reportPath, campaignId, configHash),
             EngineStrykerJs => NormalizeStrykerJsReport(reportPath, campaignId, configHash),
+            EngineCargoMutants => NormalizeCargoMutantsReport(reportPath, campaignId, configHash),
             _ => throw new InvalidOperationException(
                 $"engine '{engine}' has no normalizer in this harness version; " +
                 "an unsupported engine must never be normalized into a measurement")
+        };
+    }
+
+    /// <summary>
+    /// Normalizes a genuine cargo-mutants outcomes report. The mutant descriptors
+    /// (mutants.json) are optional for normalization and required for
+    /// <see cref="ReconcileEngine"/>, because the independent witness derives the
+    /// population from them.
+    /// </summary>
+    public static NormalizedMutationResult NormalizeCargoMutantsReport(
+        string outcomesReportPath, string campaignId, string configHash)
+    {
+        var engine = DetectEngine(outcomesReportPath);
+        if (engine != EngineCargoMutants)
+        {
+            throw new InvalidOperationException(
+                $"report '{outcomesReportPath}' is not a recognised cargo-mutants outcomes report " +
+                $"(detected: {engine ?? "unrecognised"}); unsupported inputs must fail closed");
+        }
+
+        using var doc = JsonDocument.Parse(File.ReadAllText(outcomesReportPath));
+        var cargoResult = Adapters.CargoMutants.CargoMutantsResult.FromJsonReport(doc.RootElement, "25.0.0");
+
+        cargoResult.Artifacts = new Adapters.MutationArtifacts
+        {
+            RawReportPath = Path.GetFullPath(outcomesReportPath)
+        };
+        cargoResult.EvidenceHashes = new Adapters.EvidenceHashes
+        {
+            RawReportSha256 = ComputeSha256(outcomesReportPath)
+        };
+
+        return new MutationResultNormalizer().Normalize(cargoResult, campaignId, configHash);
+    }
+
+    /// <summary>
+    /// Independently reconciles a normalized record against the raw evidence of the
+    /// engine that produced it, using the engine's shipped witness.
+    /// </summary>
+    public static NativeReconciliation ReconcileEngine(
+        string normalizedRecordPath, string? rawReportPath, string? cargoMutantsPath = null)
+    {
+        if (cargoMutantsPath is null)
+        {
+            return Reconcile(normalizedRecordPath, rawReportPath);
+        }
+
+        // cargo-mutants evidence is a PAIR: outcomes.json (results) and mutants.json
+        // (population descriptors). The witness needs both.
+        var findings = new List<string>();
+        var record = ReadNormalizedRecord(normalizedRecordPath);
+        var population = record.Population ?? throw new InvalidOperationException(
+            "normalized record has no population");
+
+        // 1. Self-consistency of the normalized record.
+        var inner = Reconcile(normalizedRecordPath, rawReportPath: null);
+        findings.AddRange(inner.Findings);
+
+        // 2. Independent re-derivation by the cargo witness.
+        var outcomesPath = rawReportPath ?? cargoMutantsPath;
+        var witness = CargoMutantsIndependentWitness.Reconcile(cargoMutantsPath, outcomesPath);
+        var (killed, survived, timedOut, compileError) = witness.CanonicalCounts();
+
+        if (witness.TotalGenerated != population.TotalGenerated)
+            findings.Add($"cargo witness total {witness.TotalGenerated} != normalized total {population.TotalGenerated}");
+        if (killed != population.Killed)
+            findings.Add($"cargo witness caught {killed} != normalized killed {population.Killed}");
+        if (survived != population.Survived)
+            findings.Add($"cargo witness missed {survived} != normalized survived {population.Survived}");
+        if (timedOut != population.TimedOut)
+            findings.Add($"cargo witness timeout {timedOut} != normalized timed-out {population.TimedOut}");
+        if (compileError != population.CompileError)
+            findings.Add($"cargo witness unviable {compileError} != normalized compile-error {population.CompileError}");
+
+        var denominator = killed + survived;
+        var recomputedDkr = denominator > 0 ? (double)killed / denominator : 0.0;
+
+        return new NativeReconciliation
+        {
+            Reconciled = findings.Count == 0,
+            Findings = findings,
+            RecomputedDenominator = denominator,
+            RecomputedDkr = recomputedDkr,
+            Witness = new WitnessSummary
+            {
+                Total = witness.TotalGenerated,
+                Killed = killed,
+                Survived = survived,
+                TimedOut = timedOut,
+                CompileError = compileError,
+                DkrDenominator = denominator
+            }
         };
     }
 
