@@ -396,7 +396,7 @@ jobs:
           # raw JSON. An earlier revision appended the policy report verbatim and
           # GitHub rejected it with "Invalid format '{'". The summary is written
           # with the heredoc delimiter form Actions supports for multi-line values.
-          { echo "summary<<MHPOLICYEOF"; cat "$GITHUB_WORKSPACE/mutation-evidence/policy.json"; echo "MHPOLICYEOF"; } >> "$GITHUB_OUTPUT"
+          echo "summary=$(tr -d "\n\r" < "$GITHUB_WORKSPACE/mutation-evidence/policy.json" 2>/dev/null || echo unavailable)" >> "$GITHUB_OUTPUT"
           echo "policy exit=$status"
           exit "$status"
 
