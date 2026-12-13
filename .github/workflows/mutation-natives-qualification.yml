@@ -289,115 +289,6 @@ jobs:
             eng/mutation-harness/NativeQualification/fixtures/rust/mutants.out/**
           retention-days: 30
           if-no-files-found: error
-
-  package-consumer:
-    name: Independent package consumer (no Penghou source)
-    runs-on: ubuntu-latest
-    # The Stryker.NET job is a matrix; its ubuntu leg fails on a known upstream
-    # engine defect, so this job must not be skipped by that failure. It consumes
-    # the windows leg's native evidence, which is the mature cell.
-    needs: [stryker-net]
-    if: ${{ always() && needs.stryker-net.result != 'skipped' }}
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Setup .NET
-        uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: 8.0.x
-
-      - name: Retrieve the native evidence produced by the Stryker.NET job
-        uses: actions/download-artifact@v4
-        continue-on-error: true
-        with:
-          name: natives-stryker-windows-latest
-          path: native-evidence
-
-      - name: Fail visibly if no native evidence is available
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [ ! -d native-evidence ] || [ -z "$(find native-evidence -name 'mutation-report.json' -print -quit 2>/dev/null)" ]; then
-            echo "No native Stryker.NET report was produced; independent consumption cannot be demonstrated." >&2
-            find native-evidence -maxdepth 2 2>/dev/null >&2 || true
-            exit 1
-          fi
-          echo "native evidence retrieved"
-
-      - name: Build the distributable package
-        run: |
-          set -euo pipefail
-          rm -rf pkg-feed
-          mkdir -p pkg-feed
-          dotnet pack eng/mutation-harness/MutationHarness.Cli/MutationHarness.Cli.csproj \
-            -c Release -p:TargetFrameworks=net8.0 -o pkg-feed
-          ls -l pkg-feed
-
-      - name: Install and execute in a clean consumer (no source checkout)
-        run: |
-          set -euo pipefail
-          rm -rf consumer-work
-          mkdir consumer-work
-          cd consumer-work
-          # The consumer has no access to the Penghou repository beyond the
-          # package feed it is given.
-          dotnet new tool-manifest
-          dotnet tool install Penghou.MutationHarness.Tool \
-            --version 0.1.0-preview.4 \
-            --add-source ../pkg-feed --no-cache
-          dotnet tool run mh version --json > version.json
-          dotnet tool run mh doctor --json > doctor.json
-          echo "installed and executed; consumer files:"
-          ls
-          echo "--- version identity ---"
-          cat version.json
-
-      - name: Normalize and independently reconcile the native evidence
-        working-directory: consumer-work
-        run: |
-          set -euo pipefail
-          report=$(find ../native-evidence -name 'mutation-report.json' | head -1)
-          test -n "$report" || { echo "native report not found in artifact" >&2; exit 1; }
-          cp "$report" ./native-report.json
-          sha256sum ./native-report.json
-          echo "--- normalize (package only, no Penghou source) ---"
-          dotnet tool run mh normalize --input native-report.json \
-            --campaign independent-consumer --config-hash consumer-identity
-          echo "--- reconcile against the independent witness ---"
-          dotnet tool run mh reconcile --input native-report.json.normalized.json --raw native-report.json
-          echo "--- seal and verify ---"
-          dotnet tool run mh seal --input native-report.json.normalized.json --raw native-report.json \
-            --campaign independent-consumer --project penghou
-          dotnet tool run mh verify --manifest mutation-evidence/independent-consumer/evidence-manifest.json --json
-
-      - name: Negative control — tampered population must fail closed
-        working-directory: consumer-work
-        run: |
-          set -euo pipefail
-          cp native-report.json.normalized.json tampered.json
-          sed -i 's/"killed": 10/"killed": 11/' tampered.json
-          set +e
-          dotnet tool run mh reconcile --input tampered.json --raw native-report.json
-          status=$?
-          set -e
-          echo "reconcile exit status: $status"
-          if [ "$status" -ne 2 ]; then
-            echo "a tampered population did NOT fail with QualificationFailed(2); exit=$status" >&2
-            exit 1
-          fi
-          echo "negative control passed: tampering detected with exit 2"
-# ---------------------------------------------------------------- C1
-  # BOUNDED INVESTIGATION - Stryker.NET on Linux (residual R-01).
-  # This cell is NOT a qualification cell. It exists to characterise the engine
-  # failure with evidence, under a bounded budget, so that:
-  #   * the affected engine versions and environments are documented,
-  #   * the stack trace and native logs are preserved,
-  #   * the failure is attributed to the engine rather than the harness, or the
-  #     harness is corrected if the investigation shows otherwise.
-  # A failure here is recorded as an unsupported/blocked cell, never promoted to
-  # a qualified one and never silently skipped.
   stryker-net-linux-investigation:
     name: Bounded investigation - Stryker.NET on Linux (R-01)
     runs-on: ubuntu-latest
@@ -548,7 +439,7 @@ jobs:
         working-directory: consumer-work
         run: |
           set -euo pipefail
-          ev=eng/mutation-harness/NativeQualification/evidence
+          ev="$GITHUB_WORKSPACE/eng/mutation-harness/NativeQualification/evidence"
           cp "$ev/native-stryker-windows-49022316719.json" stryker-net.json
           cp "$ev/native-strykerjs-windows-49022316719.json" stryker-js.json
           cp "$ev/native-cargo-outcomes-49022316719.json" cargo-outcomes.json
