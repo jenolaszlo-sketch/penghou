@@ -526,6 +526,7 @@ jobs:
       tool-version: '0.1.0-preview.5'
       tool-source: source
       fixture-path: eng/mutation-harness/NativeQualification/fixtures/dotnet
+      engine-arguments: '--config-file stryker-config.json --project "src/NativeQual/NativeQual.csproj" --test-project "tests/NativeQual.Tests/NativeQual.Tests.csproj"'
       report-glob: 'mutation-report.json'
       campaign: reusable-consumer
       project: penghou-harness

@@ -45,6 +45,11 @@ on:
         description: "Repository-relative path to the native engine fixture/configuration directory"
         required: true
         type: string
+      engine-arguments:
+        description: "Explicit engine invocation arguments (engine-specific; see docs). Empty means the engine must be given explicit arguments by the caller - auto-discovery is NOT used, because an engine that exits 1 on a missing project is indistinguishable from a score-threshold break."
+        required: false
+        default: ""
+        type: string
       report-glob:
         description: "Glob (relative to the working directory) matching the engine's native report(s)"
         required: true
@@ -126,7 +131,7 @@ jobs:
           rustc --version
         if: inputs.engine == 'cargo-mutants'
 
-      # ---- native engine execution: pinned, from a version-controlled manifest ----
+      # ---- native engine execution: pinned, explicit invocation, explicit status ----
       - name: Build the fixture before the engine (Stryker.NET)
         shell: bash
         if: inputs.engine == 'stryker-dotnet'
@@ -142,65 +147,147 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/engine-out"
+          # RL-02 correction (part 1): the engine is ALWAYS invoked with the caller's
+          # explicit arguments. An earlier revision invoked Stryker.NET with no
+          # arguments and relied on configuration auto-discovery; that engine exits 1
+          # with "No .csproj or .fsproj file found" when the project is not
+          # discoverable from the working directory, and the workflow's permissive
+          # exit tolerance treated that EXECUTION FAILURE as a legitimate
+          # score-threshold break. The failure then surfaced one step later, at report
+          # location, with no classification of its cause.
+          if [ -z "${{ inputs.engine-arguments }}" ]; then
+            echo "engine-arguments is required: the reusable workflow does not rely on" >&2
+            echo "engine configuration auto-discovery, because a nonexistent target and" >&2
+            echo "a broken score threshold are different outcomes." >&2
+            exit 4
+          fi
+
+          # RL-02 correction (part 2): the exit status is OBSERVED and RECORDED, never
+          # swallowed. The step's own failure is decided by the classification step
+          # below, which distinguishes execution failure from policy failure.
+          set +e
           case "${{ inputs.engine }}" in
             stryker-dotnet)
-              dotnet tool restore
-              dotnet tool list
-              set +e
-              dotnet stryker
+              dotnet tool restore || { echo "tool restore failed" >&2; exit 3; }
+              dotnet stryker ${{ inputs.engine-arguments }}
               status=$?
-              set -e
-              # Stryker.NET exits non-zero when the mutation score breaks its threshold;
-              # that is a campaign outcome, and the report is still produced.
-              if [ "$status" -ne 0 ] && [ "$status" -ne 1 ] && [ "$status" -ne 2 ]; then
-                echo "stryker failed unexpectedly with $status" >&2
-                find . -maxdepth 4 -type f >&2 || true
-                exit "$status"
-              fi
               ;;
             stryker-js)
-              npm ci --no-audit --no-fund
-              npx stryker run stryker.conf.json
+              npm ci --no-audit --no-fund || { echo "dependency restore failed" >&2; exit 3; }
+              npx stryker run ${{ inputs.engine-arguments }}
+              status=$?
               ;;
             cargo-mutants)
-              cargo test --release
-              set +e
-              cargo mutants
+              cargo test --release || { echo "baseline test run failed" >&2; exit 3; }
+              cargo mutants ${{ inputs.engine-arguments }}
               status=$?
-              set -e
-              # cargo-mutants exits 2 when mutants survive: its CI gate, not a failure.
-              if [ "$status" -ne 0 ] && [ "$status" -ne 2 ]; then
-                echo "cargo-mutants failed unexpectedly with $status" >&2
-                exit "$status"
-              fi
               ;;
             *)
               echo "unsupported engine '${{ inputs.engine }}'" >&2
               exit 4
               ;;
           esac
-          echo "engine completed with status ${status:-0}"
+          set -e
+          echo "engine_exit_status=$status" >> "$GITHUB_OUTPUT"
+          echo "engine=${{ inputs.engine }}" >> "$GITHUB_OUTPUT"
+          echo "engine completed with exit status $status"
 
       # ---- locate the genuine raw report; a missing report never passes ----
-      - name: Locate the native report
-        id: locate
+      # ---- outcome classification: the eight charter cases, distinguished ----
+      - name: Classify the execution outcome
+        id: classify
         shell: bash
         run: |
-          set -euo pipefail
+          set -uo pipefail
+          # RL-02 correction (part 3): this step is the single authority that decides
+          # WHY the run reached its current state, and it writes a machine-readable
+          # execution manifest into the evidence directory. Every later stage depends
+          # on that manifest rather than inferring cause from a raw exit code.
+          #
+          # Canonical outcomes (see D-MD/P docs):
+          #   execution-success          engine ran and produced evidence
+          #   policy-rejection           engine ran, policy not met
+          #   execution-failure          engine could not run or crashed
+          #   evidence-missing           engine exited but produced no report
+          #   evidence-invalid           report exists but is empty or not JSON
+          #   unsupported                engine/platform combination not qualified
+          #   incomplete                 cancelled, timed out, interrupted
+          #   infrastructure-failure     environment/tooling failure
+          mkdir -p "$GITHUB_WORKSPACE/mutation-evidence"
+          manifest="$GITHUB_WORKSPACE/mutation-evidence/execution-manifest.json"
           fixture="$GITHUB_WORKSPACE/${{ inputs.fixture-path }}"
           name="$(basename '${{ inputs.report-glob }}')"
-          echo "searching for '$name' under '$fixture'"
+          status="${{ steps.engine.outputs.engine_exit_status }}"
+          outcome="execution-failure"
+          reason="engine exit status ${status:-unknown}"
+
           report=$(find "$fixture" -name "$name" 2>/dev/null \
                      | grep -v -e '/bin/' -e '/obj/' -e '/node_modules/' | head -1)
+
           if [ -z "$report" ]; then
-            echo "Native report '$name' not found under ${{ inputs.fixture-path }}. Contents:" >&2
-            find "$fixture" -maxdepth 6 -type f 2>/dev/null | grep -v -e '/bin/' -e '/obj/' -e '/node_modules/' >&2 || true
+            outcome="evidence-missing"
+            reason="engine exit status ${status:-unknown} and no '$name' under ${{ inputs.fixture-path }}"
+          elif [ ! -s "$report" ]; then
+            outcome="evidence-invalid"
+            reason="report $report exists but is empty"
+          elif ! python -c "import json,sys; json.load(open(sys.argv[1]))" "$report" 2>/dev/null; then
+            outcome="evidence-invalid"
+            reason="report $report is not valid JSON"
+          else
+            # Genuine evidence exists. Whether the non-zero exit was a policy
+            # rejection or something else is decided per engine, and only for
+            # engines whose exit semantics are documented and qualified.
+            case "${{ inputs.engine }}" in
+              stryker-dotnet)
+                # Stryker.NET: 0 = pass, 1 = score below the engine's own break
+                # threshold, 2 = test failure during the initial run.
+                case "${status:-0}" in
+                  0) outcome="execution-success"; reason="engine exit 0" ;;
+                  1|2) outcome="policy-rejection"; reason="engine exit $status (score threshold or initial-run failure)" ;;
+                  *) outcome="execution-failure"; reason="engine exit $status is not a documented Stryker.NET outcome" ;;
+                esac
+                ;;
+              stryker-js)
+                case "${status:-0}" in
+                  0) outcome="execution-success"; reason="engine exit 0" ;;
+                  1) outcome="policy-rejection"; reason="engine exit 1 (score threshold)" ;;
+                  *) outcome="execution-failure"; reason="engine exit $status is not a documented StrykerJS outcome" ;;
+                esac
+                ;;
+              cargo-mutants)
+                case "${status:-0}" in
+                  0) outcome="execution-success"; reason="engine exit 0" ;;
+                  2) outcome="policy-rejection"; reason="engine exit 2 (surviving mutants)" ;;
+                  *) outcome="execution-failure"; reason="engine exit $status is not a documented cargo-mutants outcome" ;;
+                esac
+                ;;
+              *) outcome="unsupported"; reason="engine '${{ inputs.engine }}' has no documented exit semantics" ;;
+            esac
+          fi
+
+          cat > "$manifest" <<JSON
+          {
+            "engine": "${{ inputs.engine }}",
+            "engineExitStatus": ${status:-null},
+            "outcome": "$outcome",
+            "reason": "$reason",
+            "report": "$report",
+            "reportSha256": "$( [ -n "$report" ] && sha256sum "$report" | cut -d' ' -f1 || echo '' )"
+          }
+          JSON
+
+          echo "outcome=$outcome" >> "$GITHUB_OUTPUT"
+          echo "report=${{ inputs.fixture-path }}/${report#$fixture/}" >> "$GITHUB_OUTPUT"
+          echo "manifest=$manifest" >> "$GITHUB_OUTPUT"
+          echo "classified outcome: $outcome ($reason)"
+          cat "$manifest"
+          # A failed execution is a failed job, but with the cause stated rather than
+          # surfacing later as an unexplained report-location error.
+          if [ "$outcome" = "execution-failure" ] || [ "$outcome" = "evidence-missing" ] || \
+             [ "$outcome" = "evidence-invalid" ] || [ "$outcome" = "unsupported" ]; then
+            echo "::error::$outcome: $reason"
             exit 1
           fi
-          test -s "$report" || { echo "report $report is empty" >&2; exit 1; }
-          # Workspace-relative, forward-slash form for later steps.
-          echo "report=${{ inputs.fixture-path }}/${report#$fixture/}" >> "$GITHUB_OUTPUT"
-          sha256sum "$report"
 
       # ---- obtain the harness tool from a pinned source ----
       - name: Restore the harness tool
@@ -238,7 +325,7 @@ jobs:
           set -euo pipefail
           mkdir -p "$GITHUB_WORKSPACE/mutation-evidence"
           cd "$RUNNER_TEMP/consumer"
-          args=(normalize --input "${{ github.workspace }}/${{ steps.locate.outputs.report }}"
+          args=(normalize --input "${{ github.workspace }}/${{ steps.classify.outputs.report }}"
                 --campaign '${{ inputs.campaign }}' --config-hash '${{ inputs.project }}'
                 --output "$GITHUB_WORKSPACE/mutation-evidence/normalized.json")
           if [ -n "${{ inputs.population-path }}" ]; then
@@ -252,7 +339,7 @@ jobs:
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/consumer"
-          rawargs=(--raw "${{ github.workspace }}/${{ steps.locate.outputs.report }}")
+          rawargs=(--raw "${{ github.workspace }}/${{ steps.classify.outputs.report }}")
           if [ -n "${{ inputs.population-path }}" ]; then
             rawargs+=(--mutants "${{ github.workspace }}/${{ inputs.population-path }}")
           fi
@@ -307,7 +394,7 @@ jobs:
           cd "$RUNNER_TEMP/consumer"
           dotnet tool run mh seal \
             --input "$GITHUB_WORKSPACE/mutation-evidence/normalized.json" \
-            --raw "${{ github.workspace }}/${{ steps.locate.outputs.report }}" \
+            --raw "${{ github.workspace }}/${{ steps.classify.outputs.report }}" \
             --campaign '${{ inputs.campaign }}' --project '${{ inputs.project }}' || true
           dotnet tool run mh verify \
             --manifest "$GITHUB_WORKSPACE/mutation-evidence/${{ inputs.campaign }}/evidence-manifest.json" \
