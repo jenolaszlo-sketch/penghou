@@ -534,3 +534,25 @@ jobs:
       max-unresolved: '0'
     permissions:
       contents: read
+  # Failure-path qualification: the SAME reusable workflow invoked with an
+  # unreachable policy. This is a genuine qualification failure (the population
+  # is real), not an infrastructure failure, and the job must report it as such
+  # while still preserving evidence. Passing this job would mean the failure path
+  # is indistinguishable from success - the RL-02 defect.
+  reusable-workflow-rejection:
+    name: Reusable workflow failure-path qualification (policy rejection)
+    uses: ./.github/workflows/mutation-qualification-reusable.yml
+    with:
+      engine: stryker-dotnet
+      runner: windows-latest
+      tool-version: '0.1.0-preview.5'
+      tool-source: source
+      fixture-path: eng/mutation-harness/NativeQualification/fixtures/dotnet
+      engine-arguments: '--config-file stryker-config.json --project "src/NativeQual/NativeQual.csproj" --test-project "tests/NativeQual.Tests/NativeQual.Tests.csproj"'
+      report-glob: 'mutation-report.json'
+      campaign: reusable-rejection
+      project: penghou-harness
+      min-dkr: '0.99'
+      max-unresolved: '0'
+    permissions:
+      contents: read
