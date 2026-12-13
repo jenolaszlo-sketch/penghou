@@ -127,6 +127,14 @@ jobs:
         if: inputs.engine == 'cargo-mutants'
 
       # ---- native engine execution: pinned, from a version-controlled manifest ----
+      - name: Build the fixture before the engine (Stryker.NET)
+        shell: bash
+        if: inputs.engine == 'stryker-dotnet'
+        working-directory: ${{ inputs.fixture-path }}
+        run: |
+          set -euo pipefail
+          dotnet build tests/NativeQual.Tests/NativeQual.Tests.csproj --configuration Release
+
       - name: Execute the native engine
         id: engine
         shell: bash
@@ -137,6 +145,7 @@ jobs:
           case "${{ inputs.engine }}" in
             stryker-dotnet)
               dotnet tool restore
+              dotnet tool list
               set +e
               dotnet stryker
               status=$?
@@ -145,6 +154,7 @@ jobs:
               # that is a campaign outcome, and the report is still produced.
               if [ "$status" -ne 0 ] && [ "$status" -ne 1 ] && [ "$status" -ne 2 ]; then
                 echo "stryker failed unexpectedly with $status" >&2
+                find . -maxdepth 4 -type f >&2 || true
                 exit "$status"
               fi
               ;;
