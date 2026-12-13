@@ -187,20 +187,19 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          cd "${{ inputs.fixture-path }}"
-          # The report name is the caller's glob basename; the directory the engine
-          # chooses (a timestamped folder on some engines) is discovered rather
-          # than assumed.
+          fixture="$GITHUB_WORKSPACE/${{ inputs.fixture-path }}"
           name="$(basename '${{ inputs.report-glob }}')"
-          report=$(find . -name "$name" 2>/dev/null | grep -v node_modules | head -1)
+          echo "searching for '$name' under '$fixture'"
+          report=$(find "$fixture" -name "$name" 2>/dev/null \
+                     | grep -v -e '/bin/' -e '/obj/' -e '/node_modules/' | head -1)
           if [ -z "$report" ]; then
             echo "Native report '$name' not found under ${{ inputs.fixture-path }}. Contents:" >&2
-            find . -maxdepth 5 -type f 2>/dev/null | grep -v node_modules >&2 || true
+            find "$fixture" -maxdepth 6 -type f 2>/dev/null | grep -v -e '/bin/' -e '/obj/' -e '/node_modules/' >&2 || true
             exit 1
           fi
           test -s "$report" || { echo "report $report is empty" >&2; exit 1; }
-          # Workspace-relative, native-separator form for later steps.
-          echo "report=${{ inputs.fixture-path }}/${report#./}" >> "$GITHUB_OUTPUT"
+          # Workspace-relative, forward-slash form for later steps.
+          echo "report=${{ inputs.fixture-path }}/${report#$fixture/}" >> "$GITHUB_OUTPUT"
           sha256sum "$report"
 
       # ---- obtain the harness tool from a pinned source ----
