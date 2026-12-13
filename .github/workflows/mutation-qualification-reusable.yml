@@ -293,7 +293,10 @@ jobs:
       - name: Restore the harness tool
         id: tool
         shell: bash
-        working-directory: ${{ runner.temp }}/consumer
+        # No working-directory: a step that selects a directory which does not yet
+        # exist fails on Windows runners before any script runs. This failure class
+        # has now occurred three times in this workflow family, so the consumer
+        # directory is created inside the script and then used by later steps.
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/consumer"
