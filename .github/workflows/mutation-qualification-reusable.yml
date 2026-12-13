@@ -265,21 +265,29 @@ jobs:
             esac
           fi
 
+          echo "outcome=$outcome" >> "$GITHUB_OUTPUT"
+          # The report path is emitted ABSOLUTE and in forward-slash form. A previous
+          # revision computed a workspace-relative path with bash prefix removal
+          # (${report#$fixture/}); on Windows the path contains backslashes, which
+          # are ESCAPE CHARACTERS in bash glob patterns, so the removal silently did
+          # nothing and produced a doubled path that every later step then mangled.
+          # cygpath normalises to forward slashes where available; tr is the fallback.
+          report_abs=$(cygpath -u "$report" 2>/dev/null || printf '%s' "$report" | tr '\\' '/')
+          echo "report=$report_abs" >> "$GITHUB_OUTPUT"
+          sha256sum "$report"
+          echo "manifest=$manifest" >> "$GITHUB_OUTPUT"
+          echo "classified outcome: $outcome ($reason)"
           cat > "$manifest" <<JSON
           {
             "engine": "${{ inputs.engine }}",
             "engineExitStatus": ${status:-null},
             "outcome": "$outcome",
             "reason": "$reason",
-            "report": "$report",
+            "report": "$report_abs",
             "reportSha256": "$( [ -n "$report" ] && sha256sum "$report" | cut -d' ' -f1 || echo '' )"
           }
           JSON
 
-          echo "outcome=$outcome" >> "$GITHUB_OUTPUT"
-          echo "report=${{ inputs.fixture-path }}/${report#$fixture/}" >> "$GITHUB_OUTPUT"
-          echo "manifest=$manifest" >> "$GITHUB_OUTPUT"
-          echo "classified outcome: $outcome ($reason)"
           cat "$manifest"
           # A failed execution is a failed job, but with the cause stated rather than
           # surfacing later as an unexplained report-location error.
@@ -328,7 +336,7 @@ jobs:
           set -euo pipefail
           mkdir -p "$GITHUB_WORKSPACE/mutation-evidence"
           cd "$RUNNER_TEMP/consumer"
-          args=(normalize --input "${{ github.workspace }}/${{ steps.classify.outputs.report }}"
+          args=(normalize --input "${{ steps.classify.outputs.report }}"
                 --campaign '${{ inputs.campaign }}' --config-hash '${{ inputs.project }}'
                 --output "$GITHUB_WORKSPACE/mutation-evidence/normalized.json")
           if [ -n "${{ inputs.population-path }}" ]; then
@@ -342,7 +350,7 @@ jobs:
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/consumer"
-          rawargs=(--raw "${{ github.workspace }}/${{ steps.classify.outputs.report }}")
+          rawargs=(--raw "${{ steps.classify.outputs.report }}")
           if [ -n "${{ inputs.population-path }}" ]; then
             rawargs+=(--mutants "${{ github.workspace }}/${{ inputs.population-path }}")
           fi
@@ -397,7 +405,7 @@ jobs:
           cd "$RUNNER_TEMP/consumer"
           dotnet tool run mh seal \
             --input "$GITHUB_WORKSPACE/mutation-evidence/normalized.json" \
-            --raw "${{ github.workspace }}/${{ steps.classify.outputs.report }}" \
+            --raw "${{ steps.classify.outputs.report }}" \
             --campaign '${{ inputs.campaign }}' --project '${{ inputs.project }}' || true
           dotnet tool run mh verify \
             --manifest "$GITHUB_WORKSPACE/mutation-evidence/${{ inputs.campaign }}/evidence-manifest.json" \
