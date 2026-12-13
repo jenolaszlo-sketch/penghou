@@ -392,7 +392,11 @@ jobs:
           else
             echo "qualification=failed" >> "$GITHUB_OUTPUT"
           fi
-          cat "$GITHUB_WORKSPACE/mutation-evidence/policy.json" >> "$GITHUB_OUTPUT" || true
+          # $GITHUB_OUTPUT is a file-command stream: it accepts "name=value" lines, not
+          # raw JSON. An earlier revision appended the policy report verbatim and
+          # GitHub rejected it with "Invalid format '{'". The summary is written
+          # with the heredoc delimiter form Actions supports for multi-line values.
+          { echo "summary<<MHPOLICYEOF"; cat "$GITHUB_WORKSPACE/mutation-evidence/policy.json"; echo "MHPOLICYEOF"; } >> "$GITHUB_OUTPUT"
           echo "policy exit=$status"
           exit "$status"
 
