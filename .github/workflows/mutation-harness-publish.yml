@@ -64,7 +64,11 @@ jobs:
           echo "Release candidate verified: $actual"
 
       - name: Build and pack candidate
-        run: dotnet pack eng/mutation-harness/MutationHarness.Cli/MutationHarness.Cli.csproj --configuration Release --output ./nupkg
+        # Pinned to net8.0: the qualified candidate artifact is a single-TFM
+        # package built for net8.0. Packing without the pin produces a
+        # multi-TFM package whose bytes do NOT match the qualified candidate,
+        # which would publish an artifact nobody qualified.
+        run: dotnet pack eng/mutation-harness/MutationHarness.Cli/MutationHarness.Cli.csproj --configuration Release -p:TargetFrameworks=net8.0 --output ./nupkg
 
       - name: Verify exact package identity and version
         run: |
@@ -75,7 +79,7 @@ jobs:
             ls -l ./nupkg >&2
             exit 1
           fi
-          sha256sum "./nupkg/$expected" | tee package-sha256.txt
+          sha256sum "./nupkg/$expected" "./nupkg/Penghou.MutationHarness.Tool.${{ inputs.package-version }}.snupkg" | tee package-sha256.txt
           echo "Package identity verified: $expected"
 
       - name: Package-only consumer verification
@@ -102,11 +106,14 @@ jobs:
           retention-days: 30
           if-no-files-found: error
 
-  publish:
+publish:
     name: Publish to NuGet.org
     needs: verify
     runs-on: ubuntu-latest
-    environment: mutation-harness-release
+    # The same 'nuget' environment the repository's established publication
+    # workflow uses, so the trusted-publisher configuration and the environment
+    # protection rules are shared rather than duplicated.
+    environment: nuget
     permissions:
       contents: read
       id-token: write
@@ -124,26 +131,95 @@ jobs:
       - name: Re-verify package hashes before publication
         run: |
           set -euo pipefail
-          cat ./release/package-sha256.txt
-          sha256sum --check ./release/package-sha256.txt
+          cd ./release
+          cat package-sha256.txt
+          sha256sum --check package-sha256.txt
+          cd "$GITHUB_WORKSPACE"
 
-      - name: NuGet login (OIDC trusted publisher)
-        id: login
+      - name: Require exactly the expected package artifacts
+        env:
+          PACKAGE_VERSION: ${{ inputs.package-version }}
         run: |
           set -euo pipefail
-          if [ -z "${{ vars.NUGET_TRUSTED_PUBLISHER_CONFIGURED }}" ]; then
-            echo "FATAL: NuGet trusted publisher not configured for this repository." >&2
-            echo "Owner action required: create a trusted publisher in NuGet for" >&2
-            echo "  repository jenolaszlo-sketch/penghou, workflow" >&2
-            echo "  .github/workflows/mutation-harness-publish.yml, environment" >&2
-            echo "  mutation-harness-release." >&2
+          test -f "./release/Penghou.MutationHarness.Tool.${PACKAGE_VERSION}.nupkg"
+          test -f "./release/Penghou.MutationHarness.Tool.${PACKAGE_VERSION}.snupkg"
+          echo "Both package and symbol artifacts present for ${PACKAGE_VERSION}"
+
+      - name: Require NuGet OIDC identity configuration
+        env:
+          NUGET_USER: ${{ secrets.NUGET_USER }}
+        run: |
+          if [ -z "$NUGET_USER" ]; then
+            echo "FATAL: secret NUGET_USER is not defined." >&2
+            echo "Owner action required: define NUGET_USER in the repository or the" >&2
+            echo "nuget environment, and the NuGet account must trust this" >&2
+            echo "repository/workflow/environment as an OIDC trusted publisher." >&2
             exit 1
           fi
-          echo "Trusted publisher configuration present."
+          echo "OIDC identity configuration present."
 
-      - name: Push to NuGet.org
+      - name: NuGet login (OIDC to a temporary API key)
+        id: login
+        uses: NuGet/login@v1
+        with:
+          user: ${{ secrets.NUGET_USER }}
+
+      - name: Record the owner authorization in the run evidence
+        env:
+          APPROVAL_ID: ${{ inputs.approval-id }}
+          REASON: ${{ inputs.reason }}
+          COMMIT: ${{ needs.verify.outputs.verified-commit }}
         run: |
           set -euo pipefail
-          dotnet nuget push "./release/Penghou.MutationHarness.Tool.${{ inputs.package-version }}.nupkg" \
-            --source https://api.nuget.org/v3/index.json \
-            --skip-duplicate
+          {
+            echo "### Publication authorization"
+            echo ""
+            echo "- Approval ID: \`${APPROVAL_ID}\`"
+            echo "- Reason: ${REASON}"
+            echo "- Canonical commit: ${COMMIT}"
+            echo "- Package: Penghou.MutationHarness.Tool ${{ inputs.package-version }}"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "authorization recorded: ${APPROVAL_ID}"
+
+      - name: Push the package
+        shell: bash
+        env:
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+          PACKAGE_VERSION: ${{ inputs.package-version }}
+        run: |
+          set -euo pipefail
+          source=https://api.nuget.org/v3/index.json
+          dotnet nuget push "./release/Penghou.MutationHarness.Tool.${PACKAGE_VERSION}.nupkg" \
+            --source "$source" --api-key "$NUGET_API_KEY" --no-symbols --skip-duplicate
+
+      - name: Push the symbol package
+        shell: bash
+        env:
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+          PACKAGE_VERSION: ${{ inputs.package-version }}
+        run: |
+          set -euo pipefail
+          source=https://api.nuget.org/v3/index.json
+          dotnet nuget push "./release/Penghou.MutationHarness.Tool.${PACKAGE_VERSION}.snupkg" \
+            --source "$source" --api-key "$NUGET_API_KEY" --skip-duplicate
+
+      - name: Reconcile actual registry state after publication
+        shell: bash
+        env:
+          PACKAGE_VERSION: ${{ inputs.package-version }}
+        run: |
+          set -uo pipefail
+          # A push exit code is not publication evidence: the registry's own
+          # listing is queried and the exact version must be present.
+          for attempt in 1 2 3 4 5 6 7 8 9 10; do
+            versions=$(curl -sS "https://api.nuget.org/v3-flatcontainer/penghou.mutationharness.tool/index.json" 2>/dev/null || true)
+            if echo "$versions" | grep -q "\"${PACKAGE_VERSION}\""; then
+              echo "registry lists ${PACKAGE_VERSION} after ${attempt} attempt(s)"
+              echo "$versions"
+              exit 0
+            fi
+            echo "attempt ${attempt}: version not yet indexed; waiting"
+            sleep 20
+          done
+          echo "FATAL: registry did not list ${PACKAGE_VERSION} after publication" >&2
+          exit 1
