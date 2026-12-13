@@ -1,0 +1,662 @@
+[
+  {
+    "package": "native-qual-rust",
+    "file": "src/lib.rs",
+    "function": {
+      "function_name": "format_list",
+      "return_type": "-> String",
+      "span": {
+        "start": {
+          "line": 30,
+          "column": 1
+        },
+        "end": {
+          "line": 36,
+          "column": 2
+        }
+      }
+    },
+    "span": {
+      "start": {
+        "line": 31,
+        "column": 5
+      },
+      "end": {
+        "line": 35,
+        "column": 19
+      }
+    },
+    "replacement": "\"xyzzy\".into()",
+    "genre": "FnValue"
+  },
+  {
+    "package": "native-qual-rust",
+    "file": "src/lib.rs",
+    "function": {
+      "function_name": "clamp",
+      "return_type": "-> i64",
+      "span": {
+        "start": {
+          "line": 19,
+          "column": 1
+        },
+        "end": {
+          "line": 27,
+          "column": 2
+        }
+      }
+    },
+    "span": {
+      "start": {
+        "line": 20,
+        "column": 5
+      },
+      "end": {
+        "line": 26,
+        "column": 10
+      }
+    },
+    "replacement": "-1",
+    "genre": "FnValue"
+  },
+  {
+    "package": "native-qual-rust",
+    "file": "src/lib.rs",
+    "function": {
+      "function_name": "is_adult",
+      "return_type": "-> bool",
+      "span": {
+        "start": {
+          "line": 15,
+          "column": 1
+        },
+        "end": {
+          "line": 17,
+          "column": 2
+        }
+      }
+    },
+    "span": {
+      "start": {
+        "line": 16,
+        "column": 9
+      },
+      "end": {
+        "line": 16,
+        "column": 11
+      }
+    },
+    "replacement": "<",
+    "genre": "BinaryOperator"
+  },
+  {
+    "package": "native-qual-rust",
+    "file": "src/lib.rs",
+    "function": {
+      "function_name": "subtract",
+      "return_type": "-> i64",
+      "span": {
+        "start": {
+          "line": 11,
+          "column": 1
+        },
+        "end": {
+          "line": 13,
+          "column": 2
+        }
+      }
+    },
+    "span": {
+      "start": {
+        "line": 12,
+        "column": 7
+      },
+      "end": {
+        "line": 12,
+        "column": 8
+      }
+    },
+    "replacement": "+",
+    "genre": "BinaryOperator"
+  },
+  {
+    "package": "native-qual-rust",
+    "file": "src/lib.rs",
+    "function": {
+      "function_name": "is_adult",
+      "return_type": "-> bool",
+      "span": {
+        "start": {
+          "line": 15,
+          "column": 1
+        },
+        "end": {
+          "line": 17,
+          "column": 2
+        }
+      }
+    },
+    "span": {
+      "start": {
+        "line": 16,
+        "column": 5
+      },
+      "end": {
+        "line": 16,
+        "column": 14
+      }
+    },
+    "replacement": "false",
+    "genre": "FnValue"
+  },
+  {
+    "package": "native-qual-rust",
+    "file": "src/lib.rs",
+    "function": {
+      "function_name": "clamp",
+      "return_type": "-> i64",
+      "span": {
+        "start": {
+          "line": 19,
+          "column": 1
+        },
+        "end": {
+          "line": 27,
+          "column": 2
+        }
+      }
+    },
+    "span": {
+      "start": {
+        "line": 20,
+        "column": 5
+      },
+      "end": {
+        "line": 26,
+        "column": 10
+      }
+    },
+    "replacement": "0",
+    "genre": "FnValue"
+  },
+  {
+    "package": "native-qual-rust",
+    "file": "src/lib.rs",
+    "function": {
+      "function_name": "subtract",
+      "return_type": "-> i64",
+      "span": {
+        "start": {
+          "line": 11,
+          "column": 1
+        },
+        "end": {
+          "line": 13,
+          "column": 2
+        }
+      }
+    },
+    "span": {
+      "start": {
+        "line": 12,
+        "column": 5
+      },
+      "end": {
+        "line": 12,
+        "column": 10
+      }
+    },
+    "replacement": "-1",
+    "genre": "FnValue"
+  },
+  {
+    "package": "native-qual-rust",
+    "file": "src/lib.rs",
+    "function": {
+      "function_name": "format_list",
+      "return_type": "-> String",
+      "span": {
+        "start": {
+          "line": 30,
+          "column": 1
+        },
+        "end": {
+          "line": 36,
+          "column": 2
+        }
+      }
+    },
+    "span": {
+      "start": {
+        "line": 31,
+        "column": 5
+      },
+      "end": {
+        "line": 35,
+        "column": 19
+      }
+    },
+    "replacement": "String::new()",
+    "genre": "FnValue"
+  },
+  {
+    "package": "native-qual-rust",
+    "file": "src/lib.rs",
+    "function": {
+      "function_name": "add",
+      "return_type": "-> i64",
+      "span": {
+        "start": {
+          "line": 7,
+          "column": 1
+        },
+        "end": {
+          "line": 9,
+          "column": 2
+        }
+      }
+    },
+    "span": {
+      "start": {
+        "line": 8,
+        "column": 5
+      },
+      "end": {
+        "line": 8,
+        "column": 10
+      }
+    },
+    "replacement": "0",
+    "genre": "FnValue"
+  },
+  {
+    "package": "native-qual-rust",
+    "file": "src/lib.rs",
+    "function": {
+      "function_name": "add",
+      "return_type": "-> i64",
+      "span": {
+        "start": {
+          "line": 7,
+          "column": 1
+        },
+        "end": {
+          "line": 9,
+          "column": 2
+        }
+      }
+    },
+    "span": {
+      "start": {
+        "line": 8,
+        "column": 7
+      },
+      "end": {
+        "line": 8,
+        "column": 8
+      }
+    },
+    "replacement": "*",
+    "genre": "BinaryOperator"
+  },
+  {
+    "package": "native-qual-rust",
+    "file": "src/lib.rs",
+    "function": {
+      "function_name": "subtract",
+      "return_type": "-> i64",
+      "span": {
+        "start": {
+          "line": 11,
+          "column": 1
+        },
+        "end": {
+          "line": 13,
+          "column": 2
+        }
+      }
+    },
+    "span": {
+      "start": {
+        "line": 12,
+        "column": 5
+      },
+      "end": {
+        "line": 12,
+        "column": 10
+      }
+    },
+    "replacement": "1",
+    "genre": "FnValue"
+  },
+  {
+    "package": "native-qual-rust",
+    "file": "src/lib.rs",
+    "function": {
+      "function_name": "clamp",
+      "return_type": "-> i64",
+      "span": {
+        "start": {
+          "line": 19,
+          "column": 1
+        },
+        "end": {
+          "line": 27,
+          "column": 2
+        }
+      }
+    },
+    "span": {
+      "start": {
+        "line": 23,
+        "column": 14
+      },
+      "end": {
+        "line": 23,
+        "column": 15
+      }
+    },
+    "replacement": "==",
+    "genre": "BinaryOperator"
+  },
+  {
+    "package": "native-qual-rust",
+    "file": "src/lib.rs",
+    "function": {
+      "function_name": "is_adult",
+      "return_type": "-> bool",
+      "span": {
+        "start": {
+          "line": 15,
+          "column": 1
+        },
+        "end": {
+          "line": 17,
+          "column": 2
+        }
+      }
+    },
+    "span": {
+      "start": {
+        "line": 16,
+        "column": 5
+      },
+      "end": {
+        "line": 16,
+        "column": 14
+      }
+    },
+    "replacement": "true",
+    "genre": "FnValue"
+  },
+  {
+    "package": "native-qual-rust",
+    "file": "src/lib.rs",
+    "function": {
+      "function_name": "subtract",
+      "return_type": "-> i64",
+      "span": {
+        "start": {
+          "line": 11,
+          "column": 1
+        },
+        "end": {
+          "line": 13,
+          "column": 2
+        }
+      }
+    },
+    "span": {
+      "start": {
+        "line": 12,
+        "column": 5
+      },
+      "end": {
+        "line": 12,
+        "column": 10
+      }
+    },
+    "replacement": "0",
+    "genre": "FnValue"
+  },
+  {
+    "package": "native-qual-rust",
+    "file": "src/lib.rs",
+    "function": {
+      "function_name": "add",
+      "return_type": "-> i64",
+      "span": {
+        "start": {
+          "line": 7,
+          "column": 1
+        },
+        "end": {
+          "line": 9,
+          "column": 2
+        }
+      }
+    },
+    "span": {
+      "start": {
+        "line": 8,
+        "column": 7
+      },
+      "end": {
+        "line": 8,
+        "column": 8
+      }
+    },
+    "replacement": "-",
+    "genre": "BinaryOperator"
+  },
+  {
+    "package": "native-qual-rust",
+    "file": "src/lib.rs",
+    "function": {
+      "function_name": "clamp",
+      "return_type": "-> i64",
+      "span": {
+        "start": {
+          "line": 19,
+          "column": 1
+        },
+        "end": {
+          "line": 27,
+          "column": 2
+        }
+      }
+    },
+    "span": {
+      "start": {
+        "line": 20,
+        "column": 14
+      },
+      "end": {
+        "line": 20,
+        "column": 15
+      }
+    },
+    "replacement": "==",
+    "genre": "BinaryOperator"
+  },
+  {
+    "package": "native-qual-rust",
+    "file": "src/lib.rs",
+    "function": {
+      "function_name": "clamp",
+      "return_type": "-> i64",
+      "span": {
+        "start": {
+          "line": 19,
+          "column": 1
+        },
+        "end": {
+          "line": 27,
+          "column": 2
+        }
+      }
+    },
+    "span": {
+      "start": {
+        "line": 20,
+        "column": 14
+      },
+      "end": {
+        "line": 20,
+        "column": 15
+      }
+    },
+    "replacement": ">",
+    "genre": "BinaryOperator"
+  },
+  {
+    "package": "native-qual-rust",
+    "file": "src/lib.rs",
+    "function": {
+      "function_name": "subtract",
+      "return_type": "-> i64",
+      "span": {
+        "start": {
+          "line": 11,
+          "column": 1
+        },
+        "end": {
+          "line": 13,
+          "column": 2
+        }
+      }
+    },
+    "span": {
+      "start": {
+        "line": 12,
+        "column": 7
+      },
+      "end": {
+        "line": 12,
+        "column": 8
+      }
+    },
+    "replacement": "/",
+    "genre": "BinaryOperator"
+  },
+  {
+    "package": "native-qual-rust",
+    "file": "src/lib.rs",
+    "function": {
+      "function_name": "clamp",
+      "return_type": "-> i64",
+      "span": {
+        "start": {
+          "line": 19,
+          "column": 1
+        },
+        "end": {
+          "line": 27,
+          "column": 2
+        }
+      }
+    },
+    "span": {
+      "start": {
+        "line": 23,
+        "column": 14
+      },
+      "end": {
+        "line": 23,
+        "column": 15
+      }
+    },
+    "replacement": "<",
+    "genre": "BinaryOperator"
+  },
+  {
+    "package": "native-qual-rust",
+    "file": "src/lib.rs",
+    "function": {
+      "function_name": "clamp",
+      "return_type": "-> i64",
+      "span": {
+        "start": {
+          "line": 19,
+          "column": 1
+        },
+        "end": {
+          "line": 27,
+          "column": 2
+        }
+      }
+    },
+    "span": {
+      "start": {
+        "line": 20,
+        "column": 5
+      },
+      "end": {
+        "line": 26,
+        "column": 10
+      }
+    },
+    "replacement": "1",
+    "genre": "FnValue"
+  },
+  {
+    "package": "native-qual-rust",
+    "file": "src/lib.rs",
+    "function": {
+      "function_name": "add",
+      "return_type": "-> i64",
+      "span": {
+        "start": {
+          "line": 7,
+          "column": 1
+        },
+        "end": {
+          "line": 9,
+          "column": 2
+        }
+      }
+    },
+    "span": {
+      "start": {
+        "line": 8,
+        "column": 5
+      },
+      "end": {
+        "line": 8,
+        "column": 10
+      }
+    },
+    "replacement": "1",
+    "genre": "FnValue"
+  },
+  {
+    "package": "native-qual-rust",
+    "file": "src/lib.rs",
+    "function": {
+      "function_name": "add",
+      "return_type": "-> i64",
+      "span": {
+        "start": {
+          "line": 7,
+          "column": 1
+        },
+        "end": {
+          "line": 9,
+          "column": 2
+        }
+      }
+    },
+    "span": {
+      "start": {
+        "line": 8,
+        "column": 5
+      },
+      "end": {
+        "line": 8,
+        "column": 10
+      }
+    },
+    "replacement": "-1",
+    "genre": "FnValue"
+  }
+]

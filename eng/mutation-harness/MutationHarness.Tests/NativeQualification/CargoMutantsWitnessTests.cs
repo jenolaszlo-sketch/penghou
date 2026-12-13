@@ -289,6 +289,34 @@ public sealed class CargoMutantsWitnessTests
     }
 
     [Fact]
+    public void CrossPlatform_WindowsEvidenceYieldsTheSamePopulationAsLinux()
+    {
+        // R-02 closure evidence: cargo-mutants 25.0.0 executed on windows-latest
+        // produced the same population as ubuntu-latest. The reports differ in
+        // embedded paths and hashes; the POPULATION must be identical, which is
+        // the semantic reproducibility contract (D-MD011).
+        var windowsOutcomes = Path.Combine(EvidenceDir, "native-cargo-outcomes-windows-49044669337.json");
+        var windowsMutants = Path.Combine(EvidenceDir, "native-cargo-mutants-windows-49044669337.json");
+
+        if (!File.Exists(windowsOutcomes) || !File.Exists(windowsMutants))
+        {
+            throw new InvalidOperationException(
+                "the Windows cargo-mutants evidence pair must be present to demonstrate " +
+                "cross-platform reproducibility");
+        }
+
+        var linux = CargoMutantsIndependentWitness.Reconcile(MutantsPath, OutcomesPath);
+        var windows = CargoMutantsIndependentWitness.Reconcile(windowsMutants, windowsOutcomes);
+
+        windows.TotalGenerated.Should().Be(linux.TotalGenerated);
+        windows.Caught.Should().Be(linux.Caught);
+        windows.Missed.Should().Be(linux.Missed);
+        windows.TimedOut.Should().Be(linux.TimedOut);
+        windows.Unviable.Should().Be(linux.Unviable);
+        windows.DefinitiveKillRatio.Should().BeApproximately(linux.DefinitiveKillRatio, 1e-12);
+    }
+
+    [Fact]
     public void Classification_PreservesNativeVocabulary()
     {
         CargoMutantsIndependentWitness.Classify("CaughtMutant").Should().Be("Killed");

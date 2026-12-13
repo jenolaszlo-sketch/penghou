@@ -1,0 +1,30 @@
+{
+  "stryker-config": {
+    "//": "PROPOSED Andirit Stryker.NET configuration for the Stage 1 bounded scope (reference only). This is a DELTA against the existing repository-local configuration: it narrows the mutate glob to the Stage 1 component, keeps the existing test-runner and reporters, and removes the score thresholds so the first baseline is descriptive rather than gate-opening.",
+    "mutate": [
+      "**/*.cs",
+      "!**/obj/**",
+      "!**/bin/**"
+    ],
+    "test-runner": "vstest",
+    "reporters": [
+      "progress",
+      "json",
+      "html"
+    ],
+    "concurrency": 2,
+    "coverage-analysis": "perTest",
+    "mutation-level": "standard",
+    "ignore-mutations": [
+      "String",
+      "Regex"
+    ],
+    "ignore-methods": [
+      "GetHashCode",
+      "Equals",
+      "ToString",
+      "GetEnumerator"
+    ],
+    "verbosity": "info"
+  }
+}
