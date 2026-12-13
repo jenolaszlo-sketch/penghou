@@ -9,10 +9,13 @@ name: Mutation Native Qualification
 on:
   workflow_dispatch:
   push:
-    branches: [commission/penghou-mutation-native-qualification-01]
+    branches:
+      - commission/penghou-mutation-native-qualification-01
+      - commission/penghou-mutation-distribution-01
+      - main
     paths:
-      - 'eng/mutation-harness/NativeQualification/**'
-      - '.github/workflows/mutation-natives-qualification.yml'
+      - 'eng/mutation-harness/**'
+      - '.github/workflows/**'
 
 permissions:
   contents: read
