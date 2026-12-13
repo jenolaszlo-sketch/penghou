@@ -45,7 +45,7 @@
   },
   "harness": {
     "packageId": "Penghou.MutationHarness.Tool",
-    "candidateVersion": "0.1.0-preview.5",
+    "candidateVersion": "0.1.0-preview.6",
     "targetFramework": "net8.0"
   },
   "actions": {

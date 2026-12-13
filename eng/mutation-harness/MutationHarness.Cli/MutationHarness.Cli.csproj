@@ -24,8 +24,8 @@
       pins a product-wide default PackageVersion; eng/ tooling must not edit that
       shared product value to publish its own package.
     -->
-    <Version>0.1.0-preview.5</Version>
-    <PackageVersion>0.1.0-preview.5</PackageVersion>
+    <Version>0.1.0-preview.6</Version>
+    <PackageVersion>0.1.0-preview.6</PackageVersion>
     <Product>Penghou Mutation Harness</Product>
     <Title>Penghou Mutation Harness</Title>
     <Description>Cross-language mutation-testing orchestration, measurement integrity and engineering assurance tool for developers, CI pipelines and autonomous coding agents. Complements native mutation engines (Stryker.NET, StrykerJS, cargo-mutants) rather than replacing them: it orchestrates them, verifies that the intended mutant was activated and executed, reconciles populations and scores against raw evidence, and mechanically enforces false-assurance controls.</Description>

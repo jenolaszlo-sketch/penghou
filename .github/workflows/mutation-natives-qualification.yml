@@ -429,7 +429,7 @@ jobs:
           cd consumer-work
           dotnet new tool-manifest
           dotnet tool install Penghou.MutationHarness.Tool \
-            --version '0.1.0-preview.5' \
+            --version '0.1.0-preview.6' \
             --add-source ../pkg-feed --no-cache
           echo "consumer contents (no Penghou source):"
           ls -A
@@ -523,7 +523,7 @@ jobs:
     with:
       engine: stryker-dotnet
       runner: windows-latest
-      tool-version: '0.1.0-preview.5'
+      tool-version: '0.1.0-preview.6'
       tool-source: source
       fixture-path: eng/mutation-harness/NativeQualification/fixtures/dotnet
       engine-arguments: '--config-file stryker-config.json --project "src/NativeQual/NativeQual.csproj" --test-project "tests/NativeQual.Tests/NativeQual.Tests.csproj"'
@@ -545,7 +545,7 @@ jobs:
     with:
       engine: stryker-dotnet
       runner: windows-latest
-      tool-version: '0.1.0-preview.5'
+      tool-version: '0.1.0-preview.6'
       tool-source: source
       fixture-path: eng/mutation-harness/NativeQualification/fixtures/dotnet
       engine-arguments: '--config-file stryker-config.json --project "src/NativeQual/NativeQual.csproj" --test-project "tests/NativeQual.Tests/NativeQual.Tests.csproj"'
@@ -567,7 +567,7 @@ jobs:
     with:
       engine: stryker-dotnet
       runner: windows-latest
-      tool-version: '0.1.0-preview.5'
+      tool-version: '0.1.0-preview.6'
       tool-source: source
       fixture-path: eng/mutation-harness/NativeQualification/fixtures/dotnet
       engine-arguments: ''
