@@ -1,0 +1,40 @@
+name: Mutation qualification (Andirit adoption reference)
+
+# PROPOSED reusable-workflow invocation for Andirit (reference only; not committed
+# to Andirit). This is the entire CI surface Andirit would add: Penghou owns the
+# engine setup, normalization, INDEPENDENT reconciliation, evidence sealing,
+# verification and policy evaluation. Andirit owns its tests, its scope, its
+# policy and its remediation decisions.
+#
+# No publication credentials, no secrets, least privilege.
+
+on:
+  workflow_dispatch:
+  schedule:
+    # Stage 5 continuous assurance (change-scoped or scheduled).
+    - cron: '0 3 * * 1'
+  pull_request:
+    paths:
+      - 'src/Andirit.Mcp.Tools/**'
+      - 'tests/Andirit.Mcp.ToolsMutation.Tests/**'
+      - '.github/workflows/mutation-qualification.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  qualify:
+    uses: jenolaszlo-sketch/penghou/.github/workflows/mutation-qualification-reusable.yml@main
+    with:
+      engine: stryker-dotnet
+      runner: windows-latest
+      tool-version: '0.1.0-preview.5'
+      tool-source: feed
+      fixture-path: src/Andirit.Mcp.Tools
+      report-glob: 'mutation-report.json'
+      campaign: andirit-mcp-tools
+      project: Andirit.Mcp.Tools
+      min-strict-effectiveness: '0.5'
+      max-unresolved: '0'
+    permissions:
+      contents: read

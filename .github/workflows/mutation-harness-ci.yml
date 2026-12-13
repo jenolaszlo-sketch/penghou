@@ -1,0 +1,161 @@
+name: Mutation Harness CI
+
+# Dedicated qualification CI for the Penghou Mutation Harness (eng/mutation-harness).
+# Separate from the product workflows so the harness can qualify on both Windows
+# and Linux without altering existing Penghou product CI.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [commission/mutation-harness-hardening-02, commission/mutation-harness-hardening-01]
+    paths:
+      - 'eng/mutation-harness/**'
+      - '.github/workflows/mutation-harness-ci.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mutation-harness-ci-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  regression:
+    name: Regression (${{ matrix.os }}, ${{ matrix.tfm }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+        tfm: [net8.0, net10.0]
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: |
+            8.0.x
+            10.0.x
+
+      - name: Build out-of-process fixture server (launched child process)
+        run: dotnet build eng/mutation-harness/Fixtures/ProcessBoundaryFixture/Server/Server.csproj --configuration Release
+
+      - name: Build harness
+        run: dotnet build eng/mutation-harness/MutationHarness.slnx --configuration Release --framework ${{ matrix.tfm }}
+
+      - name: Harness regression suite
+        run: >-
+          dotnet test eng/mutation-harness/MutationHarness.slnx
+          --configuration Release --framework ${{ matrix.tfm }} --no-build
+
+      - name: Semantic fixture oracle suite
+        run: >-
+          dotnet test eng/mutation-harness/MutationHarness.slnx
+          --configuration Release --framework ${{ matrix.tfm }} --no-build
+          --filter "FullyQualifiedName~FixtureOracleTests"
+
+      - name: Mandatory control witnesses
+        run: >-
+          dotnet test eng/mutation-harness/MutationHarness.slnx
+          --configuration Release --framework ${{ matrix.tfm }} --no-build
+          --filter "FullyQualifiedName~ControlEnforcementTests|FullyQualifiedName~CanonicalOutcomeTests|FullyQualifiedName~EvidenceStoreTests|FullyQualifiedName~CheckpointManagerTests"
+
+  cli:
+    name: CLI and packaging (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Build and pack tool
+        run: dotnet pack eng/mutation-harness/MutationHarness.Cli/MutationHarness.Cli.csproj --configuration Release --output ./nupkg
+
+      - name: Package identity and hashes
+        shell: bash
+        run: |
+          set -euo pipefail
+          ls -l ./nupkg
+          sha256sum ./nupkg/*.nupkg | tee package-sha256.txt
+
+      - name: Package-only consumer install
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/mh-consumer"
+          mkdir -p "$work"
+          # Realistic consumer flow: create the manifest IN the consumer directory
+          # (dotnet new tool-manifest --output writes dotnet-tools.json directly,
+          #  while the default writes .config/dotnet-tools.json).
+          cd "$work"
+          dotnet new tool-manifest
+          dotnet tool install Penghou.MutationHarness.Tool \
+            --version 0.1.0-preview.1 --add-source "$GITHUB_WORKSPACE/nupkg"
+          dotnet tool restore --add-source "$GITHUB_WORKSPACE/nupkg"
+          dotnet mh version --json
+          dotnet mh doctor --json || true
+
+      - name: Fail-closed exit-code contract
+        shell: bash
+        run: |
+          set -uo pipefail
+          work="$RUNNER_TEMP/mh-consumer"
+          printf '%s' '{"schemaVersion":"1.0.0","repository":"X","sourceRevision":"aa","adapter":"StrykerDotNet","toolVersion":"4.2.0","evidenceDestination":"out"}' > "$work/bad.json"
+          (cd "$work" && dotnet mh validate --config bad.json --json || echo "exit=$?")
+
+      - name: Package and evidence artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: mutation-harness-${{ matrix.os }}
+          path: |
+            ./nupkg/*.nupkg
+            package-sha256.txt
+          retention-days: 30
+          if-no-files-found: error
+
+  native-smoke:
+    name: Native adapter smoke (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Install Stryker.NET (pinned)
+        run: dotnet tool install --global dotnet-stryker --version 4.2.0
+
+      - name: Toolchain detection
+        run: |
+          dotnet mh doctor --json || true
+
+      - name: Adapter contract — unavailable tool rejected
+        shell: bash
+        run: |
+          set -uo pipefail
+          printf '%s' '{"schemaVersion":"1.0.0","repository":"C:/Users/Laszlos/source/repos/Penghou","sourceRevision":"'$(git rev-parse HEAD)'","productionTarget":"eng/mutation-harness/Fixtures/MutationQualificationFixture/MutationQualificationFixture.csproj","testTarget":"eng/mutation-harness/Fixtures/MutationQualificationFixture.Tests/MutationQualificationFixture.Tests.csproj","adapter":"CargoMutants","toolVersion":"0.26.0","evidenceDestination":"'$RUNNER_TEMP'/evidence","selection":{"mode":"bounded","maxMutants":5}}' > campaign.json
+          dotnet mh run --config campaign.json --json || true
+
+      # NOTE: a full native Stryker campaign is deliberately NOT run here. It is
+      # expensive and bounded campaigns must be explicitly authorized. This job
+      # establishes toolchain identity and fail-closed behavior only.

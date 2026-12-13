@@ -1,0 +1,65 @@
+{
+  "$schema": "https://raw.githubusercontent.com/jenolaszlo-sketch/penghou/main/eng/mutation-harness/docs/qualification-policy-schema.json",
+  "//": "PROPOSED Andirit mutation qualification policy (reference only; not committed to Andirit). Stage 1 intentionally sets NO score thresholds: the first honest baseline must not be invalidated by an arbitrary number. Thresholds are introduced in Stage 4 with owner approval.",
+  "schemaVersion": "1.0.0",
+  "campaign": {
+    "id": "andirit-mcp-tools",
+    "project": "Andirit.Mcp.Tools"
+  },
+  "engine": {
+    "id": "stryker-dotnet",
+    "version": "4.2.0",
+    "platform": "windows-latest"
+  },
+  "scope": {
+    "projectPath": "src/Andirit.Mcp.Tools/Andirit.Mcp.Tools.csproj",
+    "testProjectPath": "tests/Andirit.Mcp.ToolsMutation.Tests/Andirit.Mcp.ToolsMutation.Tests.csproj",
+    "mutate": [
+      "**/*.cs",
+      "!**/obj/**",
+      "!**/bin/**"
+    ],
+    "ignoreMethods": [
+      "GetHashCode",
+      "Equals",
+      "ToString",
+      "GetEnumerator"
+    ]
+  },
+  "nativeReport": {
+    "path": "src/Andirit.Mcp.Tools/StrykerOutput/**/reports/mutation-report.json"
+  },
+  "metrics": {
+    "report": [
+      "total",
+      "killed",
+      "survived",
+      "noCoverage",
+      "excluded",
+      "compileError",
+      "timedOut",
+      "runtimeError",
+      "dkr",
+      "strictEffectiveness"
+    ],
+    "denominatorPolicy": "explicit-no-invisible-exclusions",
+    "strictEffectivenessTreatsUncoveredAsUndetected": true
+  },
+  "policy": {
+    "minDkr": null,
+    "minStrictEffectiveness": null,
+    "maxUnresolved": 0,
+    "onFailure": "fail-the-job-and-preserve-evidence"
+  },
+  "witnesses": {
+    "required": [
+      "stryker-independent-witness"
+    ]
+  },
+  "evidence": {
+    "outputPath": ".artifacts/mutation-evidence",
+    "retentionDays": 30,
+    "seal": true,
+    "verify": true
+  }
+}

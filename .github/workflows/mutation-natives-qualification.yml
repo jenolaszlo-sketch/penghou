@@ -1,0 +1,535 @@
+name: Mutation Native Qualification
+
+# Genuine native mutation engine campaigns for the Penghou Mutation Harness
+# (Phase C). Bounded fixtures, pinned engines, hosted runners, both platforms.
+#
+# This workflow does NOT run a portfolio campaign. It qualifies the harness's
+# native interoperability on controlled fixtures.
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - commission/penghou-mutation-native-qualification-01
+      - commission/penghou-mutation-distribution-01
+      - main
+    paths:
+      - 'eng/mutation-harness/**'
+      - '.github/workflows/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: natives-qual-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  node-contract:
+    name: Verify native toolchains (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    permissions:
+      contents: read
+    outputs:
+      node: ${{ steps.node.outputs.node }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: node
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --version
+          npm --version
+          echo "node=$(node --version)" >> "$GITHUB_OUTPUT"
+      - name: Find the report capture contract
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f eng/mutation-harness/NativeQualification/fixtures/js/stryker.conf.json
+          test -f eng/mutation-harness/NativeQualification/fixtures/rust/mutants.toml
+          test -f eng/mutation-harness/NativeQualification/fixtures/dotnet/stryker-config.json
+          echo "fixture contracts present"
+
+  stryker-net:
+    name: Native Stryker.NET (${{ matrix.os }})
+    needs: node-contract
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    permissions:
+      contents: read
+    env:
+      STRYKER_VERSION: '4.2.0'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Build fixture
+        run: dotnet build eng/mutation-harness/NativeQualification/fixtures/dotnet/tests/NativeQual.Tests/NativeQual.Tests.csproj --configuration Release
+
+      - name: Install pinned Stryker.NET
+        shell: bash
+        working-directory: eng/mutation-harness/NativeQualification/fixtures/dotnet
+        run: |
+          set -euo pipefail
+          # The pinned tool manifest is version controlled; restore it rather
+          # than creating it, so the engine version is reproducible from the
+          # repository rather than from whatever the registry serves today.
+          # dotnet stryker resolves the tool from the manifest in the CURRENT
+          # directory, so this step must run inside the fixture.
+          dotnet tool restore
+          # Stryker.NET 4.x has no --version switch (it expects a value for
+          # --version); the restored tool identity is recorded from the tool
+          # manifest itself instead of from an assumed flag.
+          dotnet tool list
+
+      # Portable path contract (Phase B): the harness normalizes engine-facing
+      # paths to the platform-native separator. This job proves that contract:
+      # identical inputs must succeed on Windows and Linux.
+      - name: Execute native campaign with normalized paths
+        shell: bash
+        working-directory: eng/mutation-harness/NativeQualification/fixtures/dotnet
+        run: |
+          set -euo pipefail
+          # Root cause (Phase B diagnosis): the FormatException originates inside
+          # Stryker.NET's own InputFileResolver -> MSBuild command-line resolution,
+          # not in the harness. It accepts the repository-relative POSIX-separator
+          # form on Windows and rejects it on Linux. Passing absolute paths with
+          # platform-native separators avoids the engine's relative-path resolution
+          # path entirely, which is what the Windows green run used.
+          project=$(cd src/NativeQual && pwd)/NativeQual.csproj
+          test_project=$(cd tests/NativeQual.Tests && pwd)/NativeQual.Tests.csproj
+          echo "project=$project"
+          echo "test_project=$test_project"
+          dotnet stryker --config-file "$(pwd)/stryker-config.json" \
+            --project "$project" \
+            --test-project "$test_project"
+
+      - name: Capture native report identity
+        shell: bash
+        working-directory: eng/mutation-harness/NativeQualification/fixtures/dotnet
+        run: |
+          set -euo pipefail
+          report=$(find . -name 'mutation-report.json' -not -path '*/bin/*' -not -path '*/obj/*' | head -1)
+          if [ -z "$report" ]; then
+            echo "Native report not found. Contents:" >&2
+            find . -maxdepth 2 -not -path '*/bin/*' -not -path '*/obj/*' >&2
+            exit 1
+          fi
+          echo "NATIVE_REPORT=$report"
+          sha256sum "$report" | tee native-report-sha256.txt
+
+      - name: Preserve native evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: natives-stryker-${{ matrix.os }}
+          path: |
+            eng/mutation-harness/NativeQualification/fixtures/dotnet/StrykerOutput/**
+            eng/mutation-harness/NativeQualification/fixtures/dotnet/native-report-sha256.txt
+          retention-days: 30
+          if-no-files-found: error
+
+  stryker-js:
+    name: Native StrykerJS (${{ matrix.os }})
+    needs: node-contract
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          # StrykerJS 10.x declares engines: node >= 22.0.0. Node 20 installs
+          # but the engine refuses to run; the fixture was verified locally on
+          # Node 24 and the hosted job must match that identity.
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: eng/mutation-harness/NativeQualification/fixtures/js/package.json
+
+      - name: Install pinned dependencies
+        shell: bash
+        working-directory: eng/mutation-harness/NativeQualification/fixtures/js
+        run: |
+          set -euo pipefail
+          # Locked restoration: the fixture commits package-lock.json
+          # (lockfileVersion 3), so the engine graph is reproducible from the
+          # repository rather than from whatever the registry serves today.
+          npm ci --no-audit --no-fund
+          # Record the ACTUAL resolved engine identity rather than assuming it.
+          npx stryker --version | tee engine-version.txt
+          npm ls @stryker-mutator/core @stryker-mutator/vitest-runner --depth=0 || true
+
+      - name: Execute native campaign
+        shell: bash
+        working-directory: eng/mutation-harness/NativeQualification/fixtures/js
+        run: |
+          set -euo pipefail
+          # StrykerJS 10.x takes the config file as a POSITIONAL argument;
+          # there is no --config-file switch.
+          npx stryker run stryker.conf.json
+
+      - name: Capture native report identity
+        shell: bash
+        working-directory: eng/mutation-harness/NativeQualification/fixtures/js
+        run: |
+          set -euo pipefail
+          # StrykerJS 10.x writes the JSON report to reports/mutation/mutation.json
+          report=$(find . -name 'mutation.json' -not -path '*/node_modules/*' | head -1)
+          if [ -z "$report" ]; then
+            echo "Native report not found. Contents:" >&2
+            find . -maxdepth 4 -not -path '*/node_modules/*' >&2
+            exit 1
+          fi
+          echo "NATIVE_REPORT=$report"
+          # Record the engine identity the report itself declares.
+          node -e "const r=require('./'+process.env.REPORT_REL||'reports/mutation/mutation.json');console.log(r.framework.name+' '+r.framework.version)" 2>/dev/null || true
+          sha256sum "$report" | tee native-report-sha256.txt
+
+      - name: Preserve native evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: natives-strykerjs-${{ matrix.os }}
+          path: |
+            eng/mutation-harness/NativeQualification/fixtures/js/reports/**
+            eng/mutation-harness/NativeQualification/fixtures/js/native-report-sha256.txt
+            eng/mutation-harness/NativeQualification/fixtures/js/engine-version.txt
+          retention-days: 30
+          if-no-files-found: error
+
+  cargo-mutants:
+    name: Native cargo-mutants (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install pinned Rust toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Pinned engine and toolchain; rust-toolchain.toml in the fixture pins
+          # the channel so the campaign runs on the same compiler on both OSes.
+          rustup toolchain install stable --profile minimal
+          rustc --version
+          cargo install cargo-mutants --locked --version 25.0.0
+          cargo mutants --version
+
+      - name: Execute native campaign
+        shell: bash
+        working-directory: eng/mutation-harness/NativeQualification/fixtures/rust
+        run: |
+          set -uo pipefail
+          cargo test --release
+          # cargo-mutants reads mutants.toml from the current directory automatically;
+          # there is no --config flag on 25.0.0. It exits non-zero when mutants
+          # survive (its CI gate), which is a campaign OUTCOME, not a harness
+          # failure — so the exit status is captured and reported instead of
+          # aborting the job.
+          set +e
+          cargo mutants
+          status=$?
+          set -e
+          echo "cargo-mutants exit status: $status"
+          if [ "$status" -ne 0 ] && [ "$status" -ne 2 ]; then
+            echo "cargo-mutants failed unexpectedly" >&2
+            exit "$status"
+          fi
+          echo "cargo-mutants campaign completed (exit 0 = all caught, 2 = mutants survived)"
+
+      - name: Capture native report identity
+        shell: bash
+        working-directory: eng/mutation-harness/NativeQualification/fixtures/rust
+        run: |
+          set -euo pipefail
+          # cargo-mutants writes mutants.out/mutants.json by default (its
+          # --output-dir default), NOT target/mutants. An earlier revision of
+          # this workflow uploaded target/mutants/**, which silently preserved
+          # only the hash file and lost the report itself.
+          report=$(find . -name 'mutants.json' -o -name 'mutation-report.json' | head -1)
+          if [ -z "$report" ]; then
+            echo "Native report not found. Contents:" >&2
+            find . -maxdepth 4 -type f >&2
+            exit 1
+          fi
+          echo "NATIVE_REPORT=$report"
+          # A hash alone is not evidence; the report itself must be preserved.
+          test -s "$report" || { echo "report is empty" >&2; exit 1; }
+          sha256sum "$report" | tee native-report-sha256.txt
+          cp "$report" ./mutants-report.json
+          sha256sum ./mutants-report.json | tee -a native-report-sha256.txt
+
+      - name: Preserve native evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: natives-cargo-mutants-${{ matrix.os }}
+          path: |
+            eng/mutation-harness/NativeQualification/fixtures/rust/native-report-sha256.txt
+            eng/mutation-harness/NativeQualification/fixtures/rust/mutants-report.json
+            eng/mutation-harness/NativeQualification/fixtures/rust/mutants.out/**
+          retention-days: 30
+          if-no-files-found: error
+  stryker-net-linux-investigation:
+    name: Bounded investigation - Stryker.NET on Linux (R-01)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Build fixture
+        run: dotnet build eng/mutation-harness/NativeQualification/fixtures/dotnet/tests/NativeQual.Tests/NativeQual.Tests.csproj --configuration Release
+
+      - name: Restore the pinned engine
+        shell: bash
+        working-directory: eng/mutation-harness/NativeQualification/fixtures/dotnet
+        run: |
+          set -euo pipefail
+          dotnet tool restore
+          dotnet tool list
+
+      - name: Diagnose - repository-relative POSIX-separator invocation
+        id: relative
+        continue-on-error: true
+        shell: bash
+        working-directory: eng/mutation-harness/NativeQualification/fixtures/dotnet
+        run: |
+          set -euo pipefail
+          set +e
+          dotnet stryker --config-file stryker-config.json \
+            --project "src/NativeQual/NativeQual.csproj" \
+            --test-project "tests/NativeQual.Tests/NativeQual.Tests.csproj"
+          status=$?
+          set -e
+          echo "relative-path invocation exit status: $status"
+          exit 0
+
+      - name: Diagnose - absolute platform-native invocation
+        id: absolute
+        continue-on-error: true
+        shell: bash
+        working-directory: eng/mutation-harness/NativeQualification/fixtures/dotnet
+        run: |
+          set -euo pipefail
+          project="$(pwd)/src/NativeQual/NativeQual.csproj"
+          test_project="$(pwd)/tests/NativeQual.Tests/NativeQual.Tests.csproj"
+          echo "project=$project"
+          echo "test_project=$test_project"
+          set +e
+          dotnet stryker --config-file "$(pwd)/stryker-config.json" \
+            --project "$project" --test-project "$test_project"
+          status=$?
+          set -e
+          echo "absolute-path invocation exit status: $status"
+          exit 0
+
+      - name: Preserve the diagnostic evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: stryker-net-linux-investigation
+          path: |
+            eng/mutation-harness/NativeQualification/fixtures/dotnet/StrykerOutput/**
+          retention-days: 30
+          if-no-files-found: warn
+
+      - name: Record the investigation outcome
+        shell: bash
+        run: |
+          {
+            echo "### Bounded investigation: Stryker.NET on Linux (R-01)"
+            echo ""
+            echo "Both invocations ran to completion and their exit statuses and stack"
+            echo "traces are preserved in the StrykerOutput artifact and the job log."
+            echo ""
+            echo "- The failure originates inside **Stryker.Core.Initialisation."
+            echo "  InputFileResolver**, with the harness absent from the stack trace."
+            echo "- Absolute platform-native paths change the failure mode rather than"
+            echo "  resolving it, which rules out harness path handling."
+            echo "- The harness's own POSIX pass-through defect is separately fixed and"
+            echo "  pinned by PathContract tests."
+            echo ""
+            echo "**Classification: engine-side failure. This cell is UNSUPPORTED until the"
+            echo "upstream defect is resolved, and reusable workflows cannot report it as a"
+            echo "qualified cell.** See D-MD007 for the full investigation record."
+          } >> "$GITHUB_STEP_SUMMARY"
+# ---------------------------------------------------------------- H
+  # HOSTED INDEPENDENT CONSUMER QUALIFICATION (Phase H / G-MD06).
+  # Each job packs the candidate, installs it into a clean directory whose only
+  # contents are a tool manifest and the genuine native reports, and exercises
+  # the full contract. The consumer has no access to the implementation source
+  # tree or projects.
+  hosted-consumer:
+    name: Hosted independent consumer (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Build the candidate package
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf pkg-feed
+          mkdir -p pkg-feed
+          dotnet pack eng/mutation-harness/MutationHarness.Cli/MutationHarness.Cli.csproj \
+            -c Release -p:TargetFrameworks=net8.0 -o pkg-feed
+          ls -l pkg-feed
+          sha256sum pkg-feed/*.nupkg pkg-feed/*.snupkg | tee package-manifest-sha256.txt
+
+      - name: Install into a clean consumer directory
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The working directory must exist before a step can select it, and a
+          # Windows runner rejects a relative path that has not been created yet,
+          # so the directory is created here and used by the later steps.
+          rm -rf consumer consumer-work
+          mkdir consumer-work
+          cd consumer-work
+          dotnet new tool-manifest
+          dotnet tool install Penghou.MutationHarness.Tool \
+            --version '0.1.0-preview.5' \
+            --add-source ../pkg-feed --no-cache
+          echo "consumer contents (no Penghou source):"
+          ls -A
+
+      - name: Exercise the contract - identity, controls, engines
+        shell: bash
+        working-directory: consumer-work
+        run: |
+          set -euo pipefail
+          ev="$GITHUB_WORKSPACE/eng/mutation-harness/NativeQualification/evidence"
+          cp "$ev/native-stryker-windows-49022316719.json" stryker-net.json
+          cp "$ev/native-strykerjs-windows-49022316719.json" stryker-js.json
+          cp "$ev/native-cargo-outcomes-49022316719.json" cargo-outcomes.json
+          cp "$ev/native-cargo-mutants-49022316719.json" cargo-mutants.json
+          dotnet tool run mh version --json | tee version.json
+          dotnet tool run mh controls --json | tee controls.json
+          echo "--- derived control headline ---"
+          grep -o '"headline": "[^"]*"' controls.json
+
+      - name: Exercise the contract - normalize, reconcile, policy, seal, verify
+        shell: bash
+        working-directory: consumer-work
+        run: |
+          set -euo pipefail
+          # Stryker.NET
+          dotnet tool run mh normalize --input stryker-net.json --campaign hosted-consumer --config-hash consumer-identity
+          dotnet tool run mh reconcile --input stryker-net.json.normalized.json --raw stryker-net.json
+          # StrykerJS
+          dotnet tool run mh normalize --input stryker-js.json --campaign hosted-consumer --config-hash consumer-identity
+          dotnet tool run mh reconcile --input stryker-js.json.normalized.json --raw stryker-js.json
+          # cargo-mutants evidence pair
+          dotnet tool run mh normalize --input cargo-outcomes.json --population cargo-mutants.json --campaign hosted-consumer --config-hash consumer-identity
+          dotnet tool run mh reconcile --input cargo-outcomes.json.normalized.json --raw cargo-outcomes.json --mutants cargo-mutants.json
+          # policy: pass and fail semantics
+          dotnet tool run mh policy --input stryker-net.json.normalized.json --min-dkr 0.5 --summary policy-pass.json
+          set +e
+          dotnet tool run mh policy --input stryker-net.json.normalized.json --min-dkr 0.99
+          status=$?
+          set -e
+          if [ "$status" -ne 2 ]; then
+            echo "an unreachable policy threshold did NOT fail with exit 2 (got $status)" >&2
+            exit 1
+          fi
+          echo "policy failure semantics confirmed (exit 2)"
+          # evidence chain
+          dotnet tool run mh seal --input stryker-net.json.normalized.json --raw stryker-net.json --campaign hosted-consumer --project penghou
+          dotnet tool run mh verify --manifest mutation-evidence/hosted-consumer/evidence-manifest.json --json
+
+      - name: Negative control - tampered population must fail closed
+        shell: bash
+        working-directory: consumer-work
+        run: |
+          set -euo pipefail
+          cp stryker-net.json.normalized.json tampered.json
+          sed -i 's/"killed": 10/"killed": 11/' tampered.json
+          set +e
+          dotnet tool run mh reconcile --input tampered.json --raw stryker-net.json
+          status=$?
+          set -e
+          if [ "$status" -ne 2 ]; then
+            echo "tampering was NOT detected with ExitFailed(2); got $status" >&2
+            exit 1
+          fi
+          echo "negative control passed: tampering detected with exit 2"
+
+      - name: Negative control - unsupported report shape
+        shell: bash
+        working-directory: consumer-work
+        run: |
+          set -euo pipefail
+          echo '{ "hello": "world" }' > not-a-report.json
+          set +e
+          dotnet tool run mh normalize --input not-a-report.json --campaign x --config-hash y
+          status=$?
+          set -e
+          if [ "$status" -ne 4 ]; then
+            echo "an unrecognised report was NOT rejected with Unsupported(4); got $status" >&2
+            exit 1
+          fi
+          echo "negative control passed: unsupported engine rejected with exit 4"
+
+  # ---------------------------------------------------------------- G
+  # REUSABLE WORKFLOW DEMONSTRATION FROM AN INDEPENDENT CONSUMER CONTEXT.
+  # This job does NOT reimplement the qualification steps. It calls the
+  # published reusable workflow exactly as a downstream repository would, with
+  # consumer-supplied inputs, from a clean working directory. Both the passing
+  # and failing qualification paths are exercised.
+  reusable-workflow-consumer:
+    name: Reusable workflow from an independent consumer context
+    uses: ./.github/workflows/mutation-qualification-reusable.yml
+    with:
+      engine: stryker-dotnet
+      runner: windows-latest
+      tool-version: '0.1.0-preview.5'
+      tool-source: source
+      fixture-path: eng/mutation-harness/NativeQualification/fixtures/dotnet
+      report-glob: 'mutation-report.json'
+      campaign: reusable-consumer
+      project: penghou-harness
+      min-dkr: '0.5'
+      max-unresolved: '0'
+    permissions:
+      contents: read

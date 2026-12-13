@@ -1,0 +1,136 @@
+{
+  "//": "Machine-readable ownership of the Penghou Mutation Harness control register. This file is the SINGLE SOURCE OF TRUTH for headline control arithmetic: totals are derived from these rows by ControlRegister, never typed into narrative. Classification vocabulary is mutually exclusive and collectively exhaustive: E (mechanically enforced), P (partially enforced), O (open), L (policy-only). A row may not change classification without adding or removing an executable mechanism, and every E row must carry at least one positive and one negative witness that exists in the test assembly.",
+  "schemaVersion": "1.0.0",
+  "contract": "PENGHOU-MUTATION-CONTRACT-2026-R1",
+  "controls": [
+    {
+      "id": "NC-01",
+      "title": "Infrastructure and empty executions are never survival",
+      "classification": "E",
+      "mechanism": "DefectiveVariantsExecutor infrastructure/test-error outcomes map to RuntimeError via MutationResultNormalizer.MapOutcome; CanonicalOutcome is never inferred from an unmapped string",
+      "positiveWitnesses": [ "NC01_EmptyOrFilteredTestRun_IsInfrastructureNeverSurvival" ],
+      "negativeWitnesses": [ "NC01_InfrastructureOutcome_CanNeverMapToSurvival", "NC01_UnmappedOutcome_IsUnknownRatherThanInferred" ]
+    },
+    {
+      "id": "NC-02",
+      "title": "Every published score ratio recomputes exactly from the population",
+      "classification": "E",
+      "mechanism": "Population.DkrDenominator plus ControlEnforcement.VerifyScoreRecomputation",
+      "positiveWitnesses": [ "ScoreRatios_RecomputeExactlyFromPopulation" ],
+      "negativeWitnesses": [ "ScoreRatios_TamperedDkr_IsDetected", "ScoreRatios_TamperedDenominator_IsDetected" ]
+    },
+    {
+      "id": "NC-03",
+      "title": "Survivors remain visible in the population and the DKR denominator",
+      "classification": "E",
+      "mechanism": "Population.Survived is retained by MutationResultNormalizer and stays inside DkrDenominator; survivors are never reclassified as excluded",
+      "positiveWitnesses": [ "NC03_SurvivorsRemainVisibleInThePopulation" ],
+      "negativeWitnesses": [ "NC03_SurvivorsCannotBeHiddenByExclusion" ]
+    },
+    {
+      "id": "NC-04",
+      "title": "An infrastructure failure never improves the numerator",
+      "classification": "E",
+      "mechanism": "TestErrors map to RuntimeError and are excluded from both the numerator and the DKR denominator by CanonicalScores.FromPopulation",
+      "positiveWitnesses": [ "NC04_InfrastructureFailure_LeavesTheNumeratorUnchanged" ],
+      "negativeWitnesses": [ "NC04_InfrastructureFailure_DoesNotLowerTheDenominatorOfRealSurvivors" ]
+    },
+    {
+      "id": "NC-05",
+      "title": "The harness performs no equivalence judgement",
+      "classification": "E",
+      "mechanism": "MutationResultNormalizer never writes equivalentSuspected or equivalentProven; a survivor is mapped to CanonicalOutcome.Survived",
+      "positiveWitnesses": [ "NC05_NoEquivalenceJudgementIsPerformed" ],
+      "negativeWitnesses": [ "NC05_ASurvivedVariantIsReportedAsSurvived_NotEquivalent" ]
+    },
+    {
+      "id": "NC-06",
+      "title": "Source freshness is bound by a full fingerprint (revision, tool, version, config, environment)",
+      "classification": "E",
+      "mechanism": "ControlEnforcement.SourceFingerprint and EnforceSourceFreshness",
+      "positiveWitnesses": [ "NC06_MatchingFingerprint_IsAccepted" ],
+      "negativeWitnesses": [ "NC06_DifferentSourceRevision_IsRejected", "NC06_DifferentToolVersion_IsRejected", "NC06_DifferentEnvironment_IsRejected" ]
+    },
+    {
+      "id": "NC-07",
+      "title": "Executed code is correlated to an assembly, never assumed",
+      "classification": "E",
+      "mechanism": "ProcessBoundaryBridge assembly-path correlation",
+      "positiveWitnesses": [ "R01_NormalChild_AnswersFromSeparateProcess_WithMatchingIdentity", "R10_IdentityResolution_PrecedenceAndFailClosed" ],
+      "negativeWitnesses": [ "R05_UnresolvableIdentity_FailsClosed_InsteadOfFallingBack", "R06_ChildNeverRuns_ClassifiedAsInfrastructure" ]
+    },
+    {
+      "id": "NC-08",
+      "title": "One terminal disposition per mutant; duplicates, unmapped outcomes and accounting gaps are rejected",
+      "classification": "E",
+      "mechanism": "ControlEnforcement.ReconcilePopulation",
+      "positiveWitnesses": [ "NC08_UniqueLedger_ReconcilesExactly" ],
+      "negativeWitnesses": [ "NC08_DuplicateMutantIdentity_IsRejected", "NC08_UnmappedOutcome_IsRejectedAsSilentLoss", "NC08_PopulationAccountingGap_IsRejected" ]
+    },
+    {
+      "id": "NC-09",
+      "title": "Qualification has a single aggregation choke point and is withheld when any control fails",
+      "classification": "E",
+      "mechanism": "ControlEnforcement.EnforceCompleteness and DecideQualification",
+      "positiveWitnesses": [ "NC09_CompletedAndFullyClassified_IsQualified" ],
+      "negativeWitnesses": [ "NC09_Interrupted_IsNeverQualified", "NC09_UnknownStatus_IsNeverQualified", "NC09_CompletedWithUnclassifiedMutants_IsNeverQualified", "NC09_AggregateVerdict_WithholdsQualification_WhenAnyControlFails" ]
+    },
+    {
+      "id": "NC-10",
+      "title": "Process/assembly correlation AND artifact content-digest binding",
+      "classification": "E",
+      "mechanism": "ProcessBoundaryBridge correlation plus artifact digest binding in ControlEnforcement",
+      "positiveWitnesses": [ "NC10_MatchingArtifactDigest_IsAccepted" ],
+      "negativeWitnesses": [ "NC10_MismatchedArtifactDigest_IsRejected", "NC10_MissingDigest_IsRejectedAsInfrastructure" ]
+    },
+    {
+      "id": "NC-11",
+      "title": "A qualification claim may not exceed the measured scope",
+      "classification": "E",
+      "mechanism": "ControlEnforcement.QualificationScope containment via EnforceScopeContainment",
+      "positiveWitnesses": [ "NC11_ClaimInsideMeasuredScope_IsAccepted" ],
+      "negativeWitnesses": [ "NC11_BroaderClaim_IsRejectedAsScopeInflation" ]
+    },
+    {
+      "id": "NC-12",
+      "title": "Comparability permits a delta only with zero bound-dimension differences",
+      "classification": "E",
+      "mechanism": "ControlEnforcement.ComparabilityBinding and AssessComparability",
+      "positiveWitnesses": [ "NC12_IdenticalBinding_IsDirectlyComparable" ],
+      "negativeWitnesses": [ "NC12_DifferentRevision_IsNotComparable", "NC12_DifferentEnvironment_IsNotComparable" ]
+    },
+    {
+      "id": "NC-13",
+      "title": "Process identity is correlated, never inferred",
+      "classification": "E",
+      "mechanism": "ProcessBoundaryBridge processId correlation",
+      "positiveWitnesses": [ "R01_NormalChild_AnswersFromSeparateProcess_WithMatchingIdentity", "R07_ChildReportsDifferentPid_DetectedAsIdentityMismatch" ],
+      "negativeWitnesses": [ "R06_ChildNeverRuns_ClassifiedAsInfrastructure", "R09_ClosedStdout_IsInfrastructure_NotSurvival" ]
+    },
+    {
+      "id": "NC-14",
+      "title": "Every engine in the supported matrix is reconciled by a separately maintained independent witness",
+      "classification": "E",
+      "mechanism": "StrykerIndependentWitness (Stryker.NET, StrykerJS) and CargoMutantsIndependentWitness (cargo-mutants) are embedded in the shipped package, do not reuse the production normalizer, classification map or population aggregation, and are exercised through NativeReportPipeline.Reconcile/ReconcileEngine",
+      "positiveWitnesses": [ "P1_GenuinePair_PopulationIsIndependentlyDerived", "P3_GenuinePair_StrictMetricTreatsEveryUncaughtMutantAsUndetected" ],
+      "negativeWitnesses": [ "NC01_MissingMutantsArtifact_FailsClosed", "NC03_TruncatedReport_FailsClosed", "NC04_UnknownNativeStatus_FailsClosed", "NC05_DuplicateOutcomeForOneMutant_FailsClosed", "NC06_UnexpectedAdditionalMutantRecord_FailsClosed", "NC07_MissingMutantRecord_FailsClosed", "NC08_AlteredOutcomeClassification_FailsClosed", "NC09_AlteredReportedMetrics_FailsClosed", "NC10_UnsupportedReportSchema_FailsClosed", "NC11_DuplicateMutantDescriptor_FailsClosed", "NC12_EmptyPopulation_FailsClosed" ]
+    }
+  ],
+  "witnessSuites": [
+    {
+      "assembly": "MutationHarness.Tests",
+      "namespace": "MutationHarness.Tests.Qualification",
+      "class": "ControlEnforcementTests"
+    },
+    {
+      "assembly": "MutationHarness.Tests",
+      "namespace": "MutationHarness.Tests.ProcessBoundary",
+      "class": "ProcessBoundaryBridgeTests"
+    }
+  ],
+  "fixtureSuite": {
+    "assembly": "MutationQualificationFixture.Tests",
+    "namespace": "MutationQualificationFixture.Tests",
+    "class": "DefectiveVariantsFixtureTests"
+  }
+}

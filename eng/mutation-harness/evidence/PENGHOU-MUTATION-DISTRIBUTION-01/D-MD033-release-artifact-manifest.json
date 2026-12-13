@@ -1,0 +1,75 @@
+{
+  "//": "D-MD033 release candidate artifact manifest. Built from the commission branch source; the canonical rebuild after integration must be re-hashed and recorded in D-MD034.",
+  "commission": "PENGHOU-MUTATION-DISTRIBUTION-01",
+  "candidate": {
+    "packageId": "Penghou.MutationHarness.Tool",
+    "version": "0.1.0-preview.5",
+    "targetFramework": "net8.0",
+    "license": "Apache-2.0",
+    "published": false,
+    "publicationStatus": "withheld-pending-owner-authorization"
+  },
+  "artifacts": [
+    {
+      "file": "Penghou.MutationHarness.Tool.0.1.0-preview.5.nupkg",
+      "bytes": 1397452,
+      "sha256": "653FFD8595014877907E738CCFEBE5829D8A682D5A563C32FA18E50294B642E6",
+      "sha512": "23D74646FBF7C12F1F3F81C66C6B3B45EFDC2C502CAE5374CB8E78D452C8DBCF51B10E02E6565A5815D74422FF499859DB4980EC34AB3E579792F6653E34A2E6"
+    },
+    {
+      "file": "Penghou.MutationHarness.Tool.0.1.0-preview.5.snupkg",
+      "bytes": 51352,
+      "sha256": "48369D31F99E4683FC7D80077C6CBFB8C72FE0CB0B1F08628A9F89976B8E2F23",
+      "sha512": "C9B549262B4557D5CC1E287617248DC722640FFEE439BEE39346627B61320A58EB6C9ED65DE6695E57C2AB851A0F730D48053E8928FD6E2CEF33E04B9AAE2C61"
+    }
+  ],
+  "hostedVariants": [
+    {
+      "run": "49044669337",
+      "os": "windows-latest",
+      "sha256": "18C30D18123F8738B10FB43C6E250A4DFC79997F8D2E87E9B0CAF1F58999749B"
+    }
+  ],
+  "nativeEvidence": [
+    {
+      "engine": "stryker-dotnet",
+      "version": "4.2.0",
+      "platform": "windows-latest",
+      "population": { "total": 18, "killed": 10, "survived": 3, "excluded": 2, "noCoverage": 2, "compileError": 1 },
+      "dkr": 0.769231,
+      "sha256": "F19C64F150D889C55D98A8155467D34E73131845D1081BBB8E0C74388D865736"
+    },
+    {
+      "engine": "stryker-js",
+      "version": "10.1.1",
+      "platform": "windows-latest",
+      "population": { "total": 20, "killed": 15, "survived": 3, "noCoverage": 2 },
+      "dkr": 0.833333,
+      "sha256": "68A437EABE848E3044002F5FE813A2B461E3CB046515336F9AA8F8AAAA4D8481"
+    },
+    {
+      "engine": "stryker-js",
+      "version": "10.1.1",
+      "platform": "ubuntu-latest",
+      "population": { "total": 20, "killed": 15, "survived": 3, "noCoverage": 2 },
+      "dkr": 0.833333,
+      "sha256": "64D62BB26BFA4D8356D2224F71E269C86749BAE051E820FCE2EAF3AD52FEE1C6"
+    },
+    {
+      "engine": "cargo-mutants",
+      "version": "25.0.0",
+      "platform": "ubuntu-latest",
+      "population": { "total": 22, "caught": 19, "missed": 3 },
+      "dkr": 0.863636,
+      "sha256": "49E3CD5FE5DC4226DDB5C001EF6346A4D004CB6AE073128794228DE199DCD3EB"
+    },
+    {
+      "engine": "cargo-mutants",
+      "version": "25.0.0",
+      "platform": "windows-latest",
+      "population": { "total": 22, "caught": 19, "missed": 3 },
+      "dkr": 0.863636,
+      "sha256": "DCA085002FD08368BF078CF5CF5F35EDC18D527DD0091CCEA031E6773B6893BF"
+    }
+  ]
+}

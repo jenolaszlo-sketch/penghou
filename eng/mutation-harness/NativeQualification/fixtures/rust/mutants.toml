@@ -1,0 +1,10 @@
+# cargo-mutants configuration for the native qualification fixture.
+# Only keys cargo-mutants 25.0.0 accepts are used: exclude_globs, timeout,
+# jobs. (output_format / output_file are CLI flags, not toml keys — passing
+# them here made cargo-mutants exit with code 2 before generating anything.)
+
+exclude_globs = []
+
+timeout = 60
+
+jobs = 2

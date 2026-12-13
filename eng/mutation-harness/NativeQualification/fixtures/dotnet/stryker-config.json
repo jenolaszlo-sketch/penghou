@@ -1,0 +1,18 @@
+{
+  "stryker-config": {
+    "reporters": [
+      "json",
+      "markdown",
+      "cleartext"
+    ],
+    "thresholds": {
+      "high": 80,
+      "low": 60,
+      "break": 50
+    },
+    "mutation-level": "standard",
+    "concurrency": 2,
+    "break-on-initial-test-failure": true,
+    "verbosity": "info"
+  }
+}

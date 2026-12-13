@@ -1,0 +1,13 @@
+{
+  "//": "PROPOSED .config/dotnet-tools.json addition for Andirit adoption. This file is a REFERENCE provisioned by the Penghou distribution commission; it is not committed to Andirit. Andirit's release candidate version is whatever the owner authorises from the publication commission - replace the version below and keep the exact-version pin (no floating versions).",
+  "version": 1,
+  "isRoot": true,
+  "tools": {
+    "penghou.mutationharness.tool": {
+      "version": "0.1.0-preview.5",
+      "commands": [
+        "mh"
+      ]
+    }
+  }
+}
