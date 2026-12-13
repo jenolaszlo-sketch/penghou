@@ -556,3 +556,24 @@ jobs:
       max-unresolved: '0'
     permissions:
       contents: read
+  # Execution-failure classification: the same reusable workflow invoked WITHOUT
+  # the required engine arguments. The engine exits 1 with
+  # "No .csproj or .fsproj file found" - an EXECUTION FAILURE. Under the old
+  # tolerant logic this was accepted as a legitimate threshold break and the run
+  # failed later, unclassified. It must now fail as execution-failure.
+  reusable-workflow-execution-failure:
+    name: Reusable workflow execution-failure classification
+    uses: ./.github/workflows/mutation-qualification-reusable.yml
+    with:
+      engine: stryker-dotnet
+      runner: windows-latest
+      tool-version: '0.1.0-preview.5'
+      tool-source: source
+      fixture-path: eng/mutation-harness/NativeQualification/fixtures/dotnet
+      engine-arguments: ''
+      report-glob: 'mutation-report.json'
+      campaign: reusable-execution-failure
+      project: penghou-harness
+      min-dkr: '0.5'
+    permissions:
+      contents: read
