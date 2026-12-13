@@ -528,12 +528,12 @@ jobs:
 
       - name: Install into a clean consumer directory
         shell: bash
-        working-directory: consumer
         run: |
           set -euo pipefail
-          mkdir -p ../consumer
-          cd ..
-          rm -rf consumer-work
+          # The working directory must exist before a step can select it, and a
+          # Windows runner rejects a relative path that has not been created yet,
+          # so the directory is created here and used by the later steps.
+          rm -rf consumer consumer-work
           mkdir consumer-work
           cd consumer-work
           dotnet new tool-manifest

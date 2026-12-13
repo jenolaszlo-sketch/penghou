@@ -178,16 +178,18 @@ jobs:
         run: |
           set -euo pipefail
           cd "${{ inputs.fixture-path }}"
-          report=$(find . -path "$(dirname '${{ inputs.report-glob }}')" -name "$(basename '${{ inputs.report-glob }}')" 2>/dev/null | grep -v node_modules | head -1)
+          # The report name is the caller's glob basename; the directory the engine
+          # chooses (a timestamped folder on some engines) is discovered rather
+          # than assumed.
+          name="$(basename '${{ inputs.report-glob }}')"
+          report=$(find . -name "$name" 2>/dev/null | grep -v node_modules | head -1)
           if [ -z "$report" ]; then
-            report=$(find . -name "$(basename '${{ inputs.report-glob }}')" 2>/dev/null | grep -v node_modules | head -1)
-          fi
-          if [ -z "$report" ]; then
-            echo "Native report not found for glob '${{ inputs.report-glob }}'. Contents:" >&2
-            find . -maxdepth 4 -type f | grep -v node_modules >&2 || true
+            echo "Native report '$name' not found under ${{ inputs.fixture-path }}. Contents:" >&2
+            find . -maxdepth 5 -type f 2>/dev/null | grep -v node_modules >&2 || true
             exit 1
           fi
-          test -s "$report" || { echo "report is empty" >&2; exit 1; }
+          test -s "$report" || { echo "report $report is empty" >&2; exit 1; }
+          # Workspace-relative, native-separator form for later steps.
           echo "report=${{ inputs.fixture-path }}/${report#./}" >> "$GITHUB_OUTPUT"
           sha256sum "$report"
 
@@ -225,15 +227,15 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/evidence"
+          mkdir -p "$GITHUB_WORKSPACE/mutation-evidence"
           cd "$RUNNER_TEMP/consumer"
           args=(normalize --input "${{ github.workspace }}/${{ steps.locate.outputs.report }}"
                 --campaign '${{ inputs.campaign }}' --config-hash '${{ inputs.project }}'
-                --output "$RUNNER_TEMP/evidence/normalized.json")
+                --output "$GITHUB_WORKSPACE/mutation-evidence/normalized.json")
           if [ -n "${{ inputs.population-path }}" ]; then
             args+=(--population "${{ github.workspace }}/${{ inputs.population-path }}")
           fi
-          dotnet tool run mh "${args[@]}" | tee "$RUNNER_TEMP/evidence/normalize.txt"
+          dotnet tool run mh "${args[@]}" | tee "$GITHUB_WORKSPACE/mutation-evidence/normalize.txt"
 
       # ---- independent reconciliation ----
       - name: Reconcile against the independent witness
@@ -246,8 +248,8 @@ jobs:
             rawargs+=(--mutants "${{ github.workspace }}/${{ inputs.population-path }}")
           fi
           dotnet tool run mh reconcile \
-            --input "$RUNNER_TEMP/evidence/normalized.json" "${rawargs[@]}" \
-            | tee "$RUNNER_TEMP/evidence/reconcile.txt"
+            --input "$GITHUB_WORKSPACE/mutation-evidence/normalized.json" "${rawargs[@]}" \
+            | tee "$GITHUB_WORKSPACE/mutation-evidence/reconcile.txt"
           status=${PIPESTATUS[0]}
           if [ "$status" -ne 0 ]; then
             echo "Independent reconciliation FAILED (exit $status): the normalized population " >&2
@@ -263,7 +265,7 @@ jobs:
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/consumer"
-          policyargs=(policy --input "$RUNNER_TEMP/evidence/normalized.json")
+          policyargs=(policy --input "$GITHUB_WORKSPACE/mutation-evidence/normalized.json")
           if [ -n "${{ inputs.min-dkr }}" ]; then
             policyargs+=(--min-dkr "${{ inputs.min-dkr }}")
           fi
@@ -273,7 +275,7 @@ jobs:
           if [ -n "${{ inputs.max-unresolved }}" ]; then
             policyargs+=(--max-unresolved "${{ inputs.max-unresolved }}")
           fi
-          policyargs+=(--summary "$RUNNER_TEMP/evidence/policy.json")
+          policyargs+=(--summary "$GITHUB_WORKSPACE/mutation-evidence/policy.json")
           set +e
           dotnet tool run mh "${policyargs[@]}"
           status=$?
@@ -283,7 +285,7 @@ jobs:
           else
             echo "qualification=failed" >> "$GITHUB_OUTPUT"
           fi
-          cat "$RUNNER_TEMP/evidence/policy.json" >> "$GITHUB_OUTPUT" || true
+          cat "$GITHUB_WORKSPACE/mutation-evidence/policy.json" >> "$GITHUB_OUTPUT" || true
           echo "policy exit=$status"
           exit "$status"
 
@@ -295,11 +297,11 @@ jobs:
           set -uo pipefail
           cd "$RUNNER_TEMP/consumer"
           dotnet tool run mh seal \
-            --input "$RUNNER_TEMP/evidence/normalized.json" \
+            --input "$GITHUB_WORKSPACE/mutation-evidence/normalized.json" \
             --raw "${{ github.workspace }}/${{ steps.locate.outputs.report }}" \
             --campaign '${{ inputs.campaign }}' --project '${{ inputs.project }}' || true
           dotnet tool run mh verify \
-            --manifest "$RUNNER_TEMP/mutation-evidence/${{ inputs.campaign }}/evidence-manifest.json" \
+            --manifest "$GITHUB_WORKSPACE/mutation-evidence/${{ inputs.campaign }}/evidence-manifest.json" \
             || echo "evidence verification failed (recorded, not ignored)"
 
       # ---- evidence retention, including on qualification failure ----
@@ -309,8 +311,8 @@ jobs:
         with:
           name: mutation-evidence-${{ inputs.campaign }}-${{ inputs.engine }}-${{ inputs.runner }}
           path: |
-            ${{ runner.temp }}/evidence/**
-            ${{ runner.temp }}/mutation-evidence/**
+            mutation-evidence/**
+            mutation-evidence/**
             ${{ inputs.fixture-path }}/**/reports/**
           retention-days: 30
           if-no-files-found: warn
@@ -323,16 +325,16 @@ jobs:
             echo "### Mutation qualification: ${{ inputs.engine }} on ${{ inputs.runner }}"
             echo ""
             echo "- Result: **${{ steps.policy.outputs.qualification }}**"
-            if [ -f "$RUNNER_TEMP/evidence/policy.json" ]; then
+            if [ -f "$GITHUB_WORKSPACE/mutation-evidence/policy.json" ]; then
               echo "- Policy report:"
               echo '```json'
-              cat "$RUNNER_TEMP/evidence/policy.json"
+              cat "$GITHUB_WORKSPACE/mutation-evidence/policy.json"
               echo '```'
             fi
-            if [ -f "$RUNNER_TEMP/evidence/reconcile.txt" ]; then
+            if [ -f "$GITHUB_WORKSPACE/mutation-evidence/reconcile.txt" ]; then
               echo "- Independent reconciliation:"
               echo '```'
-              cat "$RUNNER_TEMP/evidence/reconcile.txt"
+              cat "$GITHUB_WORKSPACE/mutation-evidence/reconcile.txt"
               echo '```'
             fi
             echo ""
