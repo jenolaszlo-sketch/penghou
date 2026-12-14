@@ -6,7 +6,7 @@ on:
       family:
         description: 'Explicit package family to publish'
         type: choice
-        options: [Transport, Workflow, IOProtocols]
+        options: [Transport, Workflow, IOProtocols, MutationHarness]
         default: Transport
         required: true
 
@@ -456,4 +456,401 @@ jobs:
           path: |
             io-identity-public-evidence/qualification.json
             io-identity-public-evidence/*-preview-data.json
+          retention-days: 30
+
+  mutation-qualify:
+      if: inputs.family == 'MutationHarness'
+      name: Qualify the mutation harness release candidate
+      runs-on: windows-latest
+      outputs:
+        package_version: ${{ steps.release-version.outputs.package_version }}
+        artifact_name: mutation-harness-release-${{ github.sha }}
+      permissions:
+        contents: read
+      steps:
+        - name: Checkout exact release ref
+          uses: actions/checkout@v6
+          with:
+            ref: ${{ github.sha }}
+
+        - name: Require the selected main release commit
+          shell: bash
+          run: |
+            set -euo pipefail
+            if [ "$GITHUB_EVENT_NAME" != "workflow_dispatch" ] || [ "$GITHUB_REF" != "refs/heads/main" ]; then
+              echo "Manual publication is allowed only from main; selected ref is '$GITHUB_REF'." >&2
+              exit 1
+            fi
+            test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+
+        - name: Setup .NET
+          uses: actions/setup-dotnet@v5
+          with:
+            dotnet-version: |
+              8.0.x
+              10.0.x
+
+        - name: Setup Node (native JS qualification cell)
+          uses: actions/setup-node@v4
+          with:
+            node-version: '24'
+
+        - name: Resolve and require the harness package version
+          id: release-version
+          shell: bash
+          run: |
+            set -euo pipefail
+            version=$(dotnet msbuild eng/mutation-harness/MutationHarness.Cli/MutationHarness.Cli.csproj -getProperty:PackageVersion -nologo | tr -d ' \r\n')
+            if [ -z "$version" ]; then
+              echo "Could not read the harness PackageVersion." >&2
+              exit 1
+            fi
+            echo "PACKAGE_VERSION=$version" >> "$GITHUB_ENV"
+            echo "package_version=$version" >> "$GITHUB_OUTPUT"
+            echo "Harness release version: $version"
+
+        - name: Test the harness on .NET 8
+          run: dotnet test eng/mutation-harness/MutationHarness.slnx --configuration Release --framework net8.0
+
+        - name: Test the harness on .NET 10
+          run: dotnet test eng/mutation-harness/MutationHarness.slnx --configuration Release --framework net10.0
+
+        - name: Prove the derived control headline before release
+          shell: bash
+          run: |
+            set -euo pipefail
+            dotnet run --project eng/mutation-harness/MutationHarness.Cli/MutationHarness.Cli.csproj \
+              --configuration Release --framework net8.0 -- controls --json | tee control-headline.json
+            grep -q '"headline"' control-headline.json
+
+        - name: Pack the harness tool with the net8.0 pin
+          shell: bash
+          run: |
+            set -euo pipefail
+            dotnet pack eng/mutation-harness/MutationHarness.Cli/MutationHarness.Cli.csproj \
+              --configuration Release -p:TargetFrameworks=net8.0 \
+              --output mutation-harness-release-artifacts \
+              --property:PackageVersion="$PACKAGE_VERSION"
+
+        - name: Require exactly the expected package and symbol artifacts
+          shell: bash
+          env:
+            PACKAGE_VERSION: ${{ steps.release-version.outputs.package_version }}
+          run: |
+            set -euo pipefail
+            dir=mutation-harness-release-artifacts
+            test "$(find "$dir" -maxdepth 1 -type f -name '*.nupkg' ! -name '*.snupkg' | wc -l)" -eq 1
+            test "$(find "$dir" -maxdepth 1 -type f -name '*.snupkg' | wc -l)" -eq 1
+            test -f "$dir/Penghou.MutationHarness.Tool.${PACKAGE_VERSION}.nupkg"
+            test -f "$dir/Penghou.MutationHarness.Tool.${PACKAGE_VERSION}.snupkg"
+            echo "Exact harness artifact set verified for ${PACKAGE_VERSION}"
+
+        - name: Record release artifact hashes
+          shell: bash
+          env:
+            PACKAGE_VERSION: ${{ steps.release-version.outputs.package_version }}
+          run: |
+            set -euo pipefail
+            dir=mutation-harness-release-artifacts
+            sha256sum "$dir/Penghou.MutationHarness.Tool.${PACKAGE_VERSION}.nupkg" \
+                      "$dir/Penghou.MutationHarness.Tool.${PACKAGE_VERSION}.snupkg" \
+              | tee package-sha256.txt
+
+        - name: Reject already-published versions (immutable package collision)
+          shell: bash
+          env:
+            PACKAGE_VERSION: ${{ steps.release-version.outputs.package_version }}
+          run: |
+            set -uo pipefail
+            existing=$(curl -sS "https://api.nuget.org/v3-flatcontainer/penghou.mutationharness.tool/index.json" 2>/dev/null || true)
+            if echo "$existing" | grep -q "\"${PACKAGE_VERSION}\""; then
+              echo "FATAL: ${PACKAGE_VERSION} is already published; NuGet packages are immutable." >&2
+              echo "$existing" >&2
+              exit 1
+            fi
+            echo "Version ${PACKAGE_VERSION} is not yet published."
+
+        - name: Prove isolated package-only consumption from the release artifacts
+          shell: bash
+          env:
+            PACKAGE_VERSION: ${{ steps.release-version.outputs.package_version }}
+          run: |
+            set -euo pipefail
+            work="$RUNNER_TEMP/mh-release-consumer"
+            rm -rf "$work"
+            mkdir -p "$work"
+            cd "$work"
+            dotnet new tool-manifest
+            dotnet tool install Penghou.MutationHarness.Tool \
+              --version "$PACKAGE_VERSION" \
+              --add-source "$GITHUB_WORKSPACE/mutation-harness-release-artifacts" --no-cache
+            dotnet tool run mh version --json | tee version.json
+            dotnet tool run mh controls --json | tee controls.json
+            grep -q '"headline"' controls.json
+
+        - name: Upload qualified release artifacts
+          uses: actions/upload-artifact@v6
+          with:
+            name: mutation-harness-release-${{ github.sha }}
+            path: |
+              mutation-harness-release-artifacts/*.nupkg
+              mutation-harness-release-artifacts/*.snupkg
+              package-sha256.txt
+              control-headline.json
+            if-no-files-found: error
+            retention-days: 7
+
+  mutation-publish:
+    if: inputs.family == 'MutationHarness'
+    name: Publish the qualified harness package
+    needs: mutation-qualify
+    runs-on: ubuntu-latest
+    environment: nuget
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - name: Checkout exact release ref
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Require the validated commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Download qualified release artifacts
+        uses: actions/download-artifact@v7
+        with:
+          name: ${{ needs.mutation-qualify.outputs.artifact_name }}
+          path: ./release
+
+      - name: Locate and re-verify release bytes before publication
+        id: locate
+        env:
+          PACKAGE_VERSION: ${{ needs.mutation-qualify.outputs.package_version }}
+        run: |
+          set -euo pipefail
+          pkg=$(find ./release -name "Penghou.MutationHarness.Tool.${PACKAGE_VERSION}.nupkg" | head -1)
+          sym=$(find ./release -name "Penghou.MutationHarness.Tool.${PACKAGE_VERSION}.snupkg" | head -1)
+          hashfile=$(find ./release -name 'package-sha256.txt' | head -1)
+          if [ -z "$pkg" ] || [ -z "$sym" ] || [ -z "$hashfile" ]; then
+            echo "FATAL: expected artifacts or hash file not found under ./release" >&2
+            find ./release -type f >&2 || true
+            exit 1
+          fi
+          echo "pkg=$pkg" >> "$GITHUB_OUTPUT"
+          echo "sym=$sym" >> "$GITHUB_OUTPUT"
+          sed 's# \./mutation-harness-release-artifacts/# #' "$hashfile" > release-sha256-basename.txt
+          cat release-sha256-basename.txt
+          (cd "$(dirname "$pkg")" && sha256sum --check "$GITHUB_WORKSPACE/release-sha256-basename.txt")
+          echo "release bytes re-verified against the hashes recorded during qualification"
+
+      - name: Require NuGet OIDC identity configuration
+        shell: bash
+        env:
+          NUGET_USER: ${{ secrets.NUGET_USER }}
+        run: |
+          if [ -z "$NUGET_USER" ]; then
+            echo "FATAL: secret NUGET_USER is not defined." >&2
+            exit 1
+          fi
+          echo "OIDC identity configuration present."
+
+      - name: NuGet login (OIDC to a temporary API key)
+        id: login
+        uses: NuGet/login@v1
+        with:
+          user: ${{ secrets.NUGET_USER }}
+
+      - name: Record the owner authorization in the run evidence
+        shell: bash
+        env:
+          COMMIT: ${{ github.sha }}
+          VERSION: ${{ needs.mutation-qualify.outputs.package_version }}
+        run: |
+          {
+            echo "### Publication authorization"
+            echo ""
+            echo "- Commission: PENGHOU-MUTATION-PUBLICATION-01"
+            echo "- Canonical commit: ${COMMIT}"
+            echo "- Package: Penghou.MutationHarness.Tool ${VERSION}"
+            echo "- Authorization: owner-approved bounded publication (tag + nupkg + snupkg)"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "authorization recorded"
+
+      - name: Push the package
+        shell: bash
+        env:
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+          PKG: ${{ steps.locate.outputs.pkg }}
+        run: |
+          set -euo pipefail
+          source=https://api.nuget.org/v3/index.json
+          dotnet nuget push "$PKG" \
+            --source "$source" --api-key "$NUGET_API_KEY" --no-symbols --skip-duplicate
+
+      - name: Push the symbol package
+        shell: bash
+        env:
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+          SYM: ${{ steps.locate.outputs.sym }}
+        run: |
+          set -euo pipefail
+          source=https://api.nuget.org/v3/index.json
+          dotnet nuget push "$SYM" \
+            --source "$source" --api-key "$NUGET_API_KEY" --skip-duplicate
+
+      - name: Reconcile actual registry state after publication
+        shell: bash
+        env:
+          PACKAGE_VERSION: ${{ needs.mutation-qualify.outputs.package_version }}
+        run: |
+          set -uo pipefail
+          # A push exit code is not publication evidence: the registry's own
+          # flat-container index is queried, and the exact version must be listed.
+          for attempt in 1 2 3 4 5 6 7 8 9 10; do
+            versions=$(curl -sS "https://api.nuget.org/v3-flatcontainer/penghou.mutationharness.tool/index.json" 2>/dev/null || true)
+            if echo "$versions" | grep -q "\"${PACKAGE_VERSION}\""; then
+              echo "registry lists ${PACKAGE_VERSION} after ${attempt} attempt(s)"
+              echo "$versions"
+              exit 0
+            fi
+            echo "attempt ${attempt}: version not yet indexed; waiting"
+            sleep 20
+          done
+          echo "FATAL: registry did not list ${PACKAGE_VERSION} after publication" >&2
+          exit 1
+
+  mutation-public:
+    if: inputs.family == 'MutationHarness'
+    name: Prove public harness consumption (${{ matrix.os }})
+    needs: [mutation-qualify, mutation-publish]
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 70
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout exact release commit
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Wait for public indexing
+        shell: bash
+        env:
+          PACKAGE_VERSION: ${{ needs.mutation-qualify.outputs.package_version }}
+        run: |
+          set -uo pipefail
+          for attempt in $(seq 1 40); do
+            versions=$(curl -sS "https://api.nuget.org/v3-flatcontainer/penghou.mutationharness.tool/index.json" 2>/dev/null || true)
+            if echo "$versions" | grep -q "\"${PACKAGE_VERSION}\""; then
+              echo "package ${PACKAGE_VERSION} is publicly indexed"
+              exit 0
+            fi
+            echo "attempt ${attempt}: not indexed yet; waiting"
+            sleep 30
+          done
+          echo "FATAL: package was not indexed within the timeout" >&2
+          exit 1
+
+      - name: Install from the PUBLIC registry (no local source, no repository source)
+        shell: bash
+        env:
+          PACKAGE_VERSION: ${{ needs.mutation-qualify.outputs.package_version }}
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/mh-public-consumer"
+          rm -rf "$work"
+          mkdir -p "$work"
+          cd "$work"
+          dotnet new tool-manifest
+          dotnet tool install Penghou.MutationHarness.Tool --version "$PACKAGE_VERSION"
+          echo "consumer contents (no Penghou source):"
+          ls -A
+          dotnet tool run mh version --json | tee version.json
+          dotnet tool run mh controls --json | tee controls.json
+          grep -q '"headline"' controls.json
+          echo "public consumer installed and identified the published package"
+
+      - name: Prove the full mutation-assurance lifecycle from public evidence
+        shell: bash
+        env:
+          PACKAGE_VERSION: ${{ needs.mutation-qualify.outputs.package_version }}
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/mh-public-consumer"
+          ev="$GITHUB_WORKSPACE/eng/mutation-harness/NativeQualification/evidence"
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            report="$ev/native-stryker-windows-49022316719.json"
+          else
+            report="$ev/native-strykerjs-ubuntu-49022316719.json"
+          fi
+          test -f "$report"
+          cp "$report" "$work/native-report.json"
+          cd "$work"
+          echo "--- normalize ---"
+          dotnet tool run mh normalize --input native-report.json \
+            --campaign public-consumer --config-hash consumer-identity | tee normalize.txt
+          echo "--- reconcile against the independent witness ---"
+          dotnet tool run mh reconcile \
+            --input native-report.json.normalized.json --raw native-report.json | tee reconcile.txt
+          grep -q '"reconciled": true' reconcile.txt
+          grep -q '"findings": \\[\\]' reconcile.txt
+          echo "--- policy ---"
+          dotnet tool run mh policy --input native-report.json.normalized.json --min-dkr 0.5 | tee policy.txt
+          grep -q '\"qualified\": true' policy.txt
+          echo "--- seal and verify ---"
+          dotnet tool run mh seal --input native-report.json.normalized.json --raw native-report.json \
+            --campaign public-consumer --project penghou
+          dotnet tool run mh verify --manifest mutation-evidence/public-consumer/evidence-manifest.json --json | tee verify.txt
+          grep -q '\"verified\": true' verify.txt
+
+      - name: Negative control - a tampered population must not qualify publicly
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/mh-public-consumer"
+          cd "$work"
+          cp native-report.json.normalized.json tampered.json
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            sed -i 's/\"killed\": 10/\"killed\": 11/' tampered.json
+          else
+            sed -i 's/\"killed\": 15/\"killed\": 16/' tampered.json
+          fi
+          set +e
+          dotnet tool run mh reconcile --input tampered.json --raw native-report.json
+          status=$?
+          set -e
+          if [ "$status" -ne 2 ]; then
+            echo "FATAL: tampering was not detected with exit 2 (got $status)" >&2
+            exit 1
+          fi
+          echo "public negative control passed: tampering detected with exit 2"
+
+      - name: Preserve public consumption evidence
+        uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: mutation-harness-public-evidence-${{ matrix.os }}-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/mh-public-consumer/*.json
+            ${{ runner.temp }}/mh-public-consumer/*.txt
+            ${{ runner.temp }}/mh-public-consumer/mutation-evidence/**
           retention-days: 30

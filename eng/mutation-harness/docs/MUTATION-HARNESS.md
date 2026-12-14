@@ -150,3 +150,33 @@ See `adoption/andirit/` for the reference package and the five-stage model.
 `Governance/control-register.json` is embedded in the shipped package. The
 headline is **derived** from its rows by `mh controls`; a register that does not
 reconcile is a failed control in its own right.
+
+## 14. Publication
+
+Canonical NuGet publication entry point: .github/workflows/publish.yml with
+family: MutationHarness. This is the same workflow that publishes the Penghou
+product package families, reusing the repository existing trusted publisher and
+NuGet/login@v1 OIDC exchange - no separate publication path and no long-lived
+registry credential exists for the harness.
+
+Selecting family: MutationHarness publishes only the harness; the existing
+families are independently selectable and unaffected.
+
+The workflow runs three stages, each a separate job:
+
+1. Qualify - main-only dispatch guard, full harness test suite on .NET 8 and
+   .NET 10, derived control headline, net8.0-pinned pack, exact artifact set,
+   SHA-256 recording, immutable-version rejection, and isolated package-only
+   consumption.
+2. Publish - environment nuget, id-token write, OIDC login, hash re-verification
+   of the downloaded bytes, package then symbol push, and a registry
+   flat-container reconciliation (a push exit code is not publication evidence).
+3. Public - install from the public registry with no local source, then prove
+   normalize, reconcile, policy, seal and verify from a genuine native report,
+   including a tamper negative control that must be rejected with exit 2.
+
+A standalone mutation-harness-publish.yml existed earlier and has been removed:
+nuget.org trusted-publisher policies bind to the exact workflow filename and
+that field is not editable on an existing policy, so a separate file could not
+reuse the repository trusted publisher. See
+evidence/PENGHOU-MUTATION-PUBLICATION-01/D-PB020-consolidated-publication.md.
