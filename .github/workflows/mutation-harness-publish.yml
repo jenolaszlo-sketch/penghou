@@ -129,7 +129,6 @@ jobs:
             name: mutation-harness-release-${{ inputs.package-version }}
             path: ./release
 
-        - name: Re-verify package hashes before publication
         - name: Locate and re-verify the package artifacts
           id: locate
           env:
