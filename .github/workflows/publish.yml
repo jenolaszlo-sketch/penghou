@@ -509,6 +509,18 @@ jobs:
             echo "package_version=$version" >> "$GITHUB_OUTPUT"
             echo "Harness release version: $version"
 
+        - name: Build the process-boundary fixture server
+          shell: bash
+          run: |
+            set -euo pipefail
+            # ProcessBoundaryFixture/Server is deliberately NOT part of the harness
+            # solution (it is a separate process under test), so the process-boundary
+            # qualification tests cannot resolve ProcBoundaryServer.dll unless it is
+            # built explicitly. A hosted run of this qualification job failed here on
+            # exactly that, which is why the step is explicit rather than implied.
+            dotnet build eng/mutation-harness/Fixtures/ProcessBoundaryFixture/Server/Server.csproj \
+              --configuration Release --framework net8.0
+
         - name: Test the harness on .NET 8
           run: dotnet test eng/mutation-harness/MutationHarness.slnx --configuration Release --framework net8.0
 
