@@ -130,26 +130,35 @@ jobs:
             path: ./release
 
         - name: Re-verify package hashes before publication
-          run: |
-            set -euo pipefail
-            # The hash file was produced in the verify job under ./nupkg/, but the
-            # artifact downloads into ./release/, so the recorded paths must be
-            # rewritten to basenames before checking. Checking the file as recorded
-            # would pass against a directory that is not the one being published.
-            cd ./release
-            cat package-sha256.txt
-            sed 's# \./nupkg/# #' package-sha256.txt > package-sha256-basename.txt
-            cat package-sha256-basename.txt
-            sha256sum --check package-sha256-basename.txt
-            cd "$GITHUB_WORKSPACE"
-
-        - name: Require exactly the expected package artifacts
+        - name: Locate and re-verify the package artifacts
+          id: locate
           env:
             PACKAGE_VERSION: ${{ inputs.package-version }}
           run: |
             set -euo pipefail
-            test -f "./release/Penghou.MutationHarness.Tool.${PACKAGE_VERSION}.nupkg"
-            test -f "./release/Penghou.MutationHarness.Tool.${PACKAGE_VERSION}.snupkg"
+            # actions/download-artifact preserves the uploaded directory structure,
+            # so the artifacts land under ./release/nupkg/ rather than directly in
+            # ./release/. Locating them explicitly, rather than assuming a layout,
+            # is what makes this re-verification meaningful: the previous revision
+            # ran sha256sum --check against paths that do not exist at this point,
+            # which would have failed the release (and, worse, could have passed
+            # against a directory that was not the one being published).
+            pkg=$(find ./release -name "Penghou.MutationHarness.Tool.${PACKAGE_VERSION}.nupkg" | head -1)
+            sym=$(find ./release -name "Penghou.MutationHarness.Tool.${PACKAGE_VERSION}.snupkg" | head -1)
+            hashfile=$(find ./release -name 'package-sha256.txt' | head -1)
+            if [ -z "$pkg" ] || [ -z "$sym" ] || [ -z "$hashfile" ]; then
+              echo "FATAL: expected artifacts or hash file not found under ./release" >&2
+              find ./release -type f >&2 || true
+              exit 1
+            fi
+            echo "pkg=$pkg" >> "$GITHUB_OUTPUT"
+            echo "sym=$sym" >> "$GITHUB_OUTPUT"
+            # The recorded hashes carry ./nupkg/ paths from the verify job; rewrite
+            # to basenames and re-verify against the bytes about to be published.
+            sed 's# \./nupkg/# #' "$hashfile" > release-sha256-basename.txt
+            cat release-sha256-basename.txt
+            (cd "$(dirname "$pkg")" && sha256sum --check "$GITHUB_WORKSPACE/release-sha256-basename.txt")
+            echo "package bytes re-verified against the recorded hashes"
             echo "Both package and symbol artifacts present for ${PACKAGE_VERSION}"
 
         - name: Require NuGet OIDC identity configuration
@@ -192,22 +201,26 @@ jobs:
           shell: bash
           env:
             NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+            PKG: ${{ steps.locate.outputs.pkg }}
+            SYM: ${{ steps.locate.outputs.sym }}
             PACKAGE_VERSION: ${{ inputs.package-version }}
           run: |
             set -euo pipefail
             source=https://api.nuget.org/v3/index.json
-            dotnet nuget push "./release/Penghou.MutationHarness.Tool.${PACKAGE_VERSION}.nupkg" \
+            dotnet nuget push "$PKG" \
               --source "$source" --api-key "$NUGET_API_KEY" --no-symbols --skip-duplicate
 
         - name: Push the symbol package
           shell: bash
           env:
             NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+            PKG: ${{ steps.locate.outputs.pkg }}
+            SYM: ${{ steps.locate.outputs.sym }}
             PACKAGE_VERSION: ${{ inputs.package-version }}
           run: |
             set -euo pipefail
             source=https://api.nuget.org/v3/index.json
-            dotnet nuget push "./release/Penghou.MutationHarness.Tool.${PACKAGE_VERSION}.snupkg" \
+            dotnet nuget push "$SYM" \
               --source "$source" --api-key "$NUGET_API_KEY" --skip-duplicate
 
         - name: Reconcile actual registry state after publication
