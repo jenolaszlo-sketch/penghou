@@ -563,10 +563,16 @@ jobs:
             PACKAGE_VERSION: ${{ steps.release-version.outputs.package_version }}
           run: |
             set -euo pipefail
+            # Hashes are recorded as BASENAMES, computed inside the artifact directory.
+            # A previous revision recorded directory-prefixed paths and then tried to
+            # rewrite them in the publish job; that rewrite silently did nothing and the
+            # re-verification failed against paths that do not exist at that point.
+            # Recording basenames makes both jobs unambiguous about what is verified:
+            # the qualifier and the publisher verify the same file names.
             dir=mutation-harness-release-artifacts
-            sha256sum "$dir/Penghou.MutationHarness.Tool.${PACKAGE_VERSION}.nupkg" \
-                      "$dir/Penghou.MutationHarness.Tool.${PACKAGE_VERSION}.snupkg" \
-              | tee package-sha256.txt
+            pkg_name="Penghou.MutationHarness.Tool.${PACKAGE_VERSION}.nupkg"
+            sym_name="Penghou.MutationHarness.Tool.${PACKAGE_VERSION}.snupkg"
+            ( cd "$dir" && sha256sum "$pkg_name" "$sym_name" ) | tee package-sha256.txt
 
         - name: Reject already-published versions (immutable package collision)
           shell: bash
@@ -660,11 +666,11 @@ jobs:
           fi
           echo "pkg=$pkg" >> "$GITHUB_OUTPUT"
           echo "sym=$sym" >> "$GITHUB_OUTPUT"
-          sed 's# \./mutation-harness-release-artifacts/# #' "$hashfile" > release-sha256-basename.txt
-          cat release-sha256-basename.txt
-          (cd "$(dirname "$pkg")" && sha256sum --check "$GITHUB_WORKSPACE/release-sha256-basename.txt")
+          # The qualifier recorded basenames, so the recorded hashes are used exactly
+          # as written against the directory that actually contains the artifacts.
+          cat "$hashfile"
+          (cd "$(dirname "$pkg")" && sha256sum --check "$GITHUB_WORKSPACE/$hashfile")
           echo "release bytes re-verified against the hashes recorded during qualification"
-
       - name: Require NuGet OIDC identity configuration
         shell: bash
         env:
